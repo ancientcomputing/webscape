@@ -1,7 +1,8 @@
-import { dialog, Session, BaseWindow, WebContents } from 'electron';
+import { dialog, ipcMain, Session, BaseWindow, WebContents } from 'electron';
 import { ElectronBlocker } from '@ghostery/adblocker-electron';
 import fs from 'node:fs/promises';
 import path from 'node:path';
+import { cleanNavigation, isGoogleGoto, leavesSite, sameSite } from './links';
 
 const PAGE_PRELOAD = path.join(__dirname, '../preload/page-preload.js');
 
@@ -18,6 +19,7 @@ let blocker: ElectronBlocker | null = null;
 const blockedCounts = new Map<number, number>();
 const configured = new WeakSet<Session>();
 const granted = new WeakMap<Session, Set<string>>();
+let leavesSiteIpc = false;
 
 /**
  * Load the Ghostery ads-and-tracking filter lists. The compiled engine is cached
@@ -107,6 +109,13 @@ export function matchSignInIdentity(wc: WebContents): void {
 export function setupSession(ses: Session, getWindow: () => BaseWindow | null, onBlocked: (webContentsId: number) => void): void {
   if (configured.has(ses)) return;
   configured.add(ses);
+  if (!leavesSiteIpc) {
+    // Asked by page-preload.ts when a link is clicked; it can't load tldts itself (sandboxed).
+    leavesSiteIpc = true;
+    ipcMain.on('page:leaves-site', (e, from: unknown, href: unknown) => {
+      e.returnValue = typeof from === 'string' && typeof href === 'string' && leavesSite(from, href);
+    });
+  }
   granted.set(ses, new Set());
 
   // The spell checker downloads dictionaries from Google; keep it off.
@@ -144,8 +153,17 @@ export function setupSession(ses: Session, getWindow: () => BaseWindow | null, o
     });
   });
 
-  // Network-level tracker blocking (no browser extension involved).
+  // Link cleaning, then network-level tracker blocking (no browser extension involved).
   ses.webRequest.onBeforeRequest({ urls: ['<all_urls>'] }, (details, callback) => {
+    // A page load (never a form post): skip redirect wrappers and, when leaving
+    // for another site, drop tracking tags. The original URL is never requested.
+    // Server redirects come through here again, so ad-click chains are cleaned too.
+    if (details.resourceType === 'mainFrame' && details.method === 'GET') {
+      const wc = details.webContents;
+      const from = wc && !wc.isDestroyed() ? wc.getURL() : '';
+      const clean = cleanNavigation(from, details.url);
+      if (clean !== details.url) return callback({ redirectURL: clean });
+    }
     if (!blocker) return callback({});
     blocker.onBeforeRequest(details, (response) => {
       if ((response.cancel || response.redirectURL) && details.webContentsId !== undefined) {
@@ -159,8 +177,19 @@ export function setupSession(ses: Session, getWindow: () => BaseWindow | null, o
   // Global Privacy Control + Do Not Track on every request.
   ses.webRequest.onBeforeSendHeaders((details, callback) => {
     const headers = details.requestHeaders;
+    // Click beacons (<a ping>, "hyperlink auditing"): how search engines log
+    // which result you clicked.
+    if ('Ping-To' in headers || 'Ping-From' in headers) return callback({ cancel: true });
     headers['Sec-GPC'] = '1';
     headers['DNT'] = '1';
+    if (details.resourceType === 'mainFrame') {
+      // Arriving from another site: don't say where from. (Link clicks also clear
+      // document.referrer; see page-preload.ts.)
+      if (headers['Referer'] && !sameSite(headers['Referer'], details.url)) delete headers['Referer'];
+      // Google's opaque result links can't be unwrapped, so follow them without
+      // Google's cookies: the click isn't tied to your account.
+      if (isGoogleGoto(details.url)) delete headers['Cookie'];
+    }
     if (isSignInHost(details.url)) {
       headers['User-Agent'] = signInUserAgent();
     } else if (headers['User-Agent']?.includes(' Electron/')) {
@@ -169,6 +198,13 @@ export function setupSession(ses: Session, getWindow: () => BaseWindow | null, o
       headers['User-Agent'] = ses.getUserAgent();
     }
     callback({ requestHeaders: headers });
+  });
+
+  // ...and don't let a Google result link set cookies either.
+  ses.webRequest.onHeadersReceived((details, callback) => {
+    if (details.resourceType !== 'mainFrame' || !isGoogleGoto(details.url) || !details.responseHeaders) return callback({});
+    const responseHeaders = Object.fromEntries(Object.entries(details.responseHeaders).filter(([k]) => k.toLowerCase() !== 'set-cookie'));
+    callback({ responseHeaders });
   });
 
   // Login-form detection and password autofill, running in an isolated world.

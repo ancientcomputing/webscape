@@ -1,8 +1,9 @@
 // Runs in every web page, in an isolated world the page's own scripts cannot see.
-// It does three things, all in the top frame only:
+// It does four things, all in the top frame only:
 //   1. tells the browser whether the page shows a password field,
 //   2. reports a login when a form with a password is submitted (so the user can save it),
-//   3. fills a saved login when the user asks for it from the sidebar.
+//   3. fills a saved login when the user asks for it from the sidebar,
+//   4. sends no referrer when a link leads to another site.
 // Passwords are never filled automatically: only on an explicit click.
 import { ipcRenderer } from 'electron';
 
@@ -102,4 +103,19 @@ if (window.top === window) {
     if (pw) setValue(pw, login.password);
     lastSent = `${login.username}\u0000${login.password}`; // don't offer to re-save what we just filled
   });
+
+  // 4. No referrer when leaving for another site --------------------------------
+  // Set on the link just before the browser follows it, so the destination sees
+  // neither a Referer header nor document.referrer.
+  const noReferrer = (e: MouseEvent) => {
+    const a = e.target instanceof Element ? e.target.closest('a[href], area[href]') : null;
+    if (!(a instanceof HTMLAnchorElement || a instanceof HTMLAreaElement)) return;
+    const href = a.href;
+    if (!/^https?:/i.test(href)) return;
+    // Asked of the main process (this sandboxed script can't load the site list).
+    // Wrapper links (google.com/url, google.com/goto…) count as leaving too.
+    if (ipcRenderer.sendSync('page:leaves-site', location.href, href)) a.referrerPolicy = 'no-referrer';
+  };
+  document.addEventListener('click', noReferrer, true);
+  document.addEventListener('auxclick', noReferrer, true);
 }

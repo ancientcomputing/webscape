@@ -2,6 +2,7 @@ import { systemPreferences } from 'electron';
 import crypto from 'node:crypto';
 import type { Bookmark, BookmarkData } from '../shared/types';
 import { EncryptedJsonFile, encryptionAvailable } from './encrypted-file';
+import { stripTracking } from './links';
 
 /** The built-in folder: shown in the sidebar and on the legacy personal toolbar. */
 export const FAVORITES = 'Favorites';
@@ -251,22 +252,6 @@ export class BookmarkStore {
 // Helpers (exported for tests)
 // ---------------------------------------------------------------------------
 
-/** Query parameters that only exist to track you. Removed when a page is bookmarked. */
-const TRACKING_PARAMS = new Set([
-  'fbclid', 'gclid', 'gclsrc', 'dclid', 'gbraid', 'wbraid', 'msclkid', 'yclid', 'twclid', 'ttclid',
-  'igshid', 'igsh', 'mc_cid', 'mc_eid', '_hsenc', '_hsmi', 'mkt_tok', 'oly_anon_id', 'oly_enc_id',
-  'vero_id', 'vero_conv', 'li_fat_id', 'srsltid', 'ref_src', 'ref_url', '__s', 's_cid', 'wickedid',
-]);
-/** Share-tracking ids used by specific sites only (elsewhere these names can be meaningful). */
-const SITE_TRACKING_PARAMS: Record<string, string[]> = {
-  'youtube.com': ['si', 'feature', 'pp'],
-  'youtu.be': ['si', 'feature'],
-  'spotify.com': ['si'],
-  'twitter.com': ['s', 't'],
-  'x.com': ['s', 't'],
-  'amazon.com': ['ref_', 'pd_rd_r', 'pd_rd_w', 'pd_rd_wg', 'pf_rd_p', 'pf_rd_r', 'content-id'],
-};
-
 /** Normalise a URL for bookmarking: http(s) only, tracking parameters removed. Returns null if not bookmarkable. */
 export function cleanUrl(raw: string): string | null {
   let u: URL;
@@ -276,13 +261,7 @@ export function cleanUrl(raw: string): string | null {
     return null;
   }
   if (u.protocol !== 'https:' && u.protocol !== 'http:') return null;
-  const host = u.hostname.replace(/^www\./, '');
-  const siteParams = Object.entries(SITE_TRACKING_PARAMS).find(([d]) => host === d || host.endsWith(`.${d}`))?.[1] ?? [];
-  for (const key of [...u.searchParams.keys()]) {
-    const k = key.toLowerCase();
-    if (k.startsWith('utm_') || TRACKING_PARAMS.has(k) || siteParams.includes(k)) u.searchParams.delete(key);
-  }
-  const out = u.toString();
+  const out = stripTracking(u.toString());
   return out.length <= 4096 ? out : null;
 }
 

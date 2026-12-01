@@ -126,3 +126,27 @@ checks in CLAUDE.md.
 
 0.2.0, following "Making a release" in CLAUDE.md. Release notes: what's
 cleaned, and what isn't.
+
+## Outcome (built 1 Dec 2026)
+
+Built as planned, with these findings:
+
+- **Risk 1:** answering a page load with `redirectURL` is safe. Google
+  sign-in (gmail.com → Sign in → accounts.google.com) still works in the app.
+- **Risk 2:** server redirect hops do pass through `onBeforeRequest` again,
+  so they're cleaned (covered by the test).
+- **Risk 3:** Google follows `/goto` without cookies. Live, a result click
+  goes `/goto` → Wikipedia with no extra page.
+- **Risk 4:** confirmed. Dropping the header leaves `document.referrer` set,
+  so link clicks set `referrerPolicy` instead. Live testing also showed that a
+  Google result link (google.com → google.com/goto) looks same-site, so the
+  preload now asks the main process whether a link *leaves* the site:
+  wrappers that lead elsewhere and `/goto` count as leaving.
+- `tldts` must be called with `allowPrivateDomains`, as Chromium counts
+  private suffixes (`a.github.io` and `b.github.io` are different sites).
+- Added Amazon's ad-click parameters (`hvadid`, `adgrpid`…) after seeing them
+  survive a DuckDuckGo ad click. The affiliate `tag` is kept.
+- Not unwrapped: server-side redirect chains that stay on one site first
+  (DuckDuckGo ads go `/l/` → `/y.js` → bing → shop). Their tags are stripped
+  and no `Referer` is sent, but the shop's scripts can see `duckduckgo.com` in
+  `document.referrer`. Listed in Limitations.

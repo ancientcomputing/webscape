@@ -7,8 +7,8 @@ work on it and what isn't obvious from the code.
 
 ## State as of 1 Dec 2026
 
-- Code is at `v0.1.1`; later commits are docs only. CI is green. Nothing is in
-  progress.
+- Released code is `v0.1.1`. **Link cleaning (0.2) is built and tested** on
+  `main` but not released yet; see `docs/plans/link-cleaning.md` ("Outcome").
 - Releases: [0.1.0](https://github.com/ancientcomputing/webscape/releases/tag/v0.1.0)
   and [0.1.1](https://github.com/ancientcomputing/webscape/releases/tag/v0.1.1)
   (Google sign-in fix, gmail.com crash fix, bigger window-drag area, About icon).
@@ -69,6 +69,7 @@ npm run build && WEBSCAPE_SMOKE_TEST=1 npx electron .   # prints SMOKE TEST PASS
 npx electron scripts/vault-test.cjs                     # VAULT TEST PASSED
 npx electron scripts/bookmarks-test.cjs                 # BOOKMARKS TEST PASSED
 npx electron scripts/reader-test.cjs                    # page reader (Answers)
+npx electron scripts/links-test.cjs                     # LINKS TEST PASSED
 ```
 
 CI (`.github/workflows/ci.yml`, macos-latest) runs all of these plus the AI
@@ -123,6 +124,12 @@ Actions PRs; merge them when CI is green.
   and ask the user to try the real drag.
 - `safeStorage` uses the async API (`encryptStringAsync`/`decryptStringAsync`);
   vaults written by the old sync API must still open (the vault test checks).
+- **Referrer:** dropping the `Referer` header in `onBeforeSendHeaders` does
+  not clear `document.referrer`. Link clicks set `referrerPolicy` on the link
+  in `page-preload.ts` instead; the header drop is only a backstop.
+- **Google result links** are now `google.com/goto?url=<token>` plus an
+  `<a ping>` beacon. They look same-site from the results page, so treat them
+  as leaving the site (`leavesSite` in `links.ts`).
 - **Research reports** (from deep research) go in `research_notes/` and
   `reports/` at the repo root and must never be committed: they're listed in
   `.git/info/exclude`, which is per clone, so add them there on a new Mac.

@@ -17,6 +17,7 @@
     "build:ai": "node scripts/build-ai.mjs",
     "eval:ranking": "npm run build:ai && node scripts/eval-ranking.mjs",
     "test:reader": "npm run build && electron scripts/reader-test.cjs",
+    "test:links": "npm run build && electron scripts/links-test.cjs",
     "release:mac": "scripts/release-mac.sh"
   },
   "build": {
@@ -71,7 +72,8 @@
     }
   },
   "dependencies": {
-    "@ghostery/adblocker-electron": "^2.20.3"
+    "@ghostery/adblocker-electron": "^2.20.3",
+    "tldts": "^7.6.4"
   },
   "devDependencies": {
     "@types/node": "^26.6.6",

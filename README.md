@@ -34,6 +34,7 @@ These decide what gets built and how:
 | **Vertical tabs** | Tabs are listed in a sidebar. Popups such as "Sign in with…" open as linked tabs, indented under the tab that opened them. |
 | **Built-in password vault** | Saves and fills logins natively, with no extension involved. The vault is encrypted with the OS keychain and unlocked with Touch ID on Macs that have it. It fills only when you click, never automatically, and only on the site the login was saved for. It includes a password generator. |
 | **Encrypted bookmarks** | Pages you bookmark are encrypted with the OS keychain, cleaned of tracking parameters, and opened in a fresh private tab. No history, visit counts or favicons are ever stored. |
+| **Clean links** | When you follow a link to another site, nothing about where you came from goes with you. Redirect wrappers such as `google.com/url` are skipped, tracking tags (`utm_*`, `gclid`, `fbclid`…) are removed, no referrer is sent, and click beacons are blocked. See [Link cleaning](#link-cleaning). |
 | **Tracker blocking in the network layer** | Requests to ads and trackers are cancelled before they leave the browser, using Ghostery's filter engine and its prebuilt ads-and-tracking lists. |
 | **No extensions** | Extensions are a major source of browser data leaks. Everything an extension would do here is built in. |
 
@@ -101,6 +102,16 @@ Press **⇧⌘L**, or use **View → Legacy Mode**, for a mid-90s desktop-browse
 Switch back with **Modern look** on the personal toolbar. The look you choose is remembered. It's the only UI preference the browser saves.
 
 Legacy mode is an original homage to that era and uses no third-party logos or artwork.
+
+### Link cleaning
+
+Applies to page loads that go to a different site (a site is a registrable domain, so `mail.google.com` and `docs.google.com` are one site). Form posts and links within a site are left alone.
+
+- **Redirect wrappers are skipped:** `google.com/url`, `youtube.com/redirect`, Facebook's and Instagram's `l.php`, DuckDuckGo's `/l/`, `out.reddit.com` and Steam's link filter. The browser goes straight to the destination, so the wrapper never sees the click.
+- **Google's `/goto` result links**, which hide the destination, are followed without your Google cookies and can't set any, so the click isn't tied to your account.
+- **Click beacons (`<a ping>`)** are blocked. This is how search engines record which result you clicked.
+- **No referrer:** the destination sees neither a `Referer` header nor `document.referrer`.
+- **Tracking tags are removed** from the address, using the same list as bookmarks.
 
 ### Other hardening
 
@@ -177,7 +188,8 @@ src/
   main/
     main.ts        app lifecycle, window, menu, IPC
     tabs.ts        TabManager: one WebContentsView + one in-memory partition per tab
-    privacy.ts     per-session hardening: blocker, headers, permissions, preload
+    privacy.ts     per-session hardening: blocker, link cleaning, headers, permissions, preload
+    links.ts       link cleaning rules: redirect wrappers, tracking tags, what counts as a site
     vault.ts       encrypted password vault (safeStorage + Touch ID)
     insights.ts    Answers: reads search results privately, asks the AI helper to judge them
     page-reader.ts plain-HTML reading, plus the locked-down JavaScript pass
@@ -212,6 +224,7 @@ The folder is `~/Library/Application Support/Webscape Wanderer` on macOS, `%APPD
 - **No sync:** passwords stay on this machine.
 - **No Touch ID fallback:** on Macs without Touch ID, and on Windows and Linux, the vault is protected only by your OS login keychain. There is no extra prompt.
 - **Fingerprinting:** tab isolation stops cookie and storage tracking. It doesn't stop browser fingerprinting.
+- **Link cleaning has gaps:** link shorteners (`t.co`, `bit.ly`) can't be unwrapped without contacting them. Gmail's link wrapper is skipped, so its occasional "suspicious link" warning is too. After a server redirect through another site (some ad links), the final page's scripts can still see the site you clicked on, though no `Referer` header is sent.
 - **Two-step logins:** sign-ins where the username and password are on separate pages may save without the username.
 
 ## Keeping the engine current
@@ -229,6 +242,7 @@ Run the checks locally with:
 npm run build && WEBSCAPE_SMOKE_TEST=1 npx electron .   # smoke test
 npm run test:vault                                     # password vault, via the real keychain
 npm run test:bookmarks                                 # bookmarks, via the real keychain
+npm run test:links                                     # link cleaning, against local test servers
 ```
 
 The vault and bookmarks tests use their own keychain entries and a temporary folder, so they never touch your saved passwords or bookmarks.

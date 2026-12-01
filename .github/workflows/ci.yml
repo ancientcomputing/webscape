@@ -68,3 +68,9 @@ jobs:
       - name: Page reader test
         timeout-minutes: 3
         run: npx electron scripts/reader-test.cjs
+
+      # Link cleaning: wrappers skipped, tracking tags removed, no referrer,
+      # no click beacons, google.com/goto without cookies, form posts untouched.
+      - name: Link cleaning test
+        timeout-minutes: 3
+        run: npx electron scripts/links-test.cjs
