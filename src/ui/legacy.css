@@ -192,8 +192,27 @@ body.legacy .tab {
 body.legacy .tab:hover { background: transparent; }
 body.legacy .tab.active { background: var(--navy); color: #fff; box-shadow: none; outline: 1px dotted #ffff80; outline-offset: -1px; }
 body.legacy .tab.active::before { display: none; }
-body.legacy .tab.linked { margin-left: 14px; }
-body.legacy .link-mark { left: -13px; color: var(--shadow); }
+/* Workspaces: a classic tree, dotted lines and a [+]/[–] box on the first tab. */
+body.legacy .ws-spacer { display: block; width: 9px; flex: none; }
+body.legacy .ws-toggle {
+  order: -1; flex: none; width: 9px; height: 9px; padding: 0; border-radius: 0;
+  border: 1px solid var(--shadow); background: #fff; color: var(--ink);
+  display: grid; place-items: center; font: 9px/1 Arial, sans-serif;
+}
+body.legacy .ws-toggle:hover { background: #fff; color: var(--ink); }
+body.legacy .ws-toggle svg, body.legacy .ws-count { display: none !important; }
+body.legacy .ws-box { display: block; margin-top: -1px; }
+body.legacy .tab.active .ws-toggle { border-color: #fff; }
+body.legacy .tab.ws-child { margin-left: 18px; }
+body.legacy .tab.ws-child::after {
+  content: ""; position: absolute; left: -13px; top: 0; bottom: 0; width: 9px;
+  border-left: 1px dotted var(--shadow); border-radius: 0;
+}
+body.legacy .tab.ws-child.ws-last::after { bottom: 50%; border-bottom: 1px dotted var(--shadow); border-bottom-left-radius: 0; }
+body.legacy .tab.ws-child:not(.ws-last)::before {  /* the dotted line across to this tab */
+  content: ""; display: block; position: absolute; left: -12px; top: 50%; width: 8px;
+  border-top: 1px dotted var(--shadow); background: none;
+}
 body.legacy .tab-close { width: 14px; height: 14px; border-radius: 0; color: inherit; }
 body.legacy .tab-close:hover { background: var(--face); color: var(--ink); box-shadow: var(--raised); }
 body.legacy .tab-close svg { width: 9px; height: 9px; stroke-width: 2.2; }

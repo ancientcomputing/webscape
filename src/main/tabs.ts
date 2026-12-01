@@ -164,9 +164,16 @@ export class TabManager {
       loading: false,
       hasLoginForm: false,
     };
-    // Open next to the tab that spawned it, else at the end.
+    // A tab joining a workspace goes after that workspace's last tab, so the
+    // sidebar can draw the workspace as one tree. Otherwise: next to the tab
+    // that spawned it, or at the end.
+    let lastMember = -1;
+    this.tabs.forEach((t, i) => {
+      if (t.workspace === workspace) lastMember = i;
+    });
     const parentIndex = this.tabs.findIndex((t) => t.id === (opts.linkedTo ?? this.activeId));
-    if (opts.linkedTo != null || opts.background) this.tabs.splice(parentIndex + 1, 0, tab);
+    if (lastMember >= 0) this.tabs.splice(lastMember + 1, 0, tab);
+    else if (opts.linkedTo != null || opts.background) this.tabs.splice(parentIndex + 1, 0, tab);
     else this.tabs.push(tab);
 
     this.wire(tab, view, partition);

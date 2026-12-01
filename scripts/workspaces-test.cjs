@@ -7,12 +7,15 @@
 //   - a workspace covers the sites its pages load, including typed addresses
 //   - a flip starts a new workspace; Back returns to the old one
 //   - when a workspace's last page closes, it's gone and its memory is wiped
+//   - a workspace's tabs stay next to each other (the sidebar draws a tree)
 const { app, BaseWindow, session } = require('electron');
 const fs = require('node:fs');
 const http = require('node:http');
 const os = require('node:os');
 const path = require('node:path');
 const assert = require('node:assert/strict');
+// Clicks run after the script returns (setTimeout): a click that navigates can
+// otherwise dispose the page before executeJavaScript resolves.
 
 app.setPath('userData', fs.mkdtempSync(path.join(os.tmpdir(), 'webscape-workspaces-test-')));
 
@@ -76,7 +79,7 @@ app.whenReady().then(async () => {
     console.log('sites tracked: ok');
 
     // A flip starts a new workspace; Back returns to the old one.
-    await b.view.webContents.executeJavaScript(`document.getElementById('cross').click()`, true);
+    await b.view.webContents.executeJavaScript(`setTimeout(() => document.getElementById('cross').click())`, true);
     await until(() => b.index === 1, 'flip');
     await loaded(b, '/other');
     const old = b.legs[0].workspace;
@@ -94,6 +97,14 @@ app.whenReady().then(async () => {
     await new Promise((r) => setTimeout(r, 300));
     for (const p of partitions) assert.equal((await session.fromPartition(p).cookies.get({})).length, 0, 'memory wiped');
     console.log('last page closes, workspace wiped: ok');
+
+    // A tab joining a workspace is placed after that workspace's last tab (the sidebar draws it as one tree).
+    const x = tabs.create(`${L}/x`);
+    const y = tabs.create(`${L}/y`, { partition: a.partition, background: true });
+    const order = tabs.tabs.map((t) => t.id);
+    assert.equal(order.indexOf(y.id), order.indexOf(a.id) + 1, 'joins right after its workspace');
+    assert.ok(order.indexOf(x.id) > order.indexOf(y.id), 'other tabs stay after it');
+    console.log('workspace tabs stay together: ok');
 
     console.log('WORKSPACES TEST PASSED');
     app.exit(0);

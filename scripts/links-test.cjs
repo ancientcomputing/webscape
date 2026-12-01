@@ -19,6 +19,8 @@ const https = require('node:https');
 const os = require('node:os');
 const path = require('node:path');
 const assert = require('node:assert/strict');
+// Clicks run after the script returns (setTimeout): a click that navigates can
+// otherwise dispose the page before executeJavaScript resolves.
 
 // www.google.com resolves to this machine; its port is given in the URLs.
 app.commandLine.appendSwitch('host-resolver-rules', 'MAP www.google.com 127.0.0.1');
@@ -178,7 +180,7 @@ app.whenReady().then(async () => {
       hits.length = 0;
       await wc.loadURL(`http://localhost:${P}/start`);
     };
-    const click = (id) => wc.executeJavaScript(`document.getElementById('${id}').click()`, true);
+    const click = (id) => wc.executeJavaScript(`setTimeout(() => document.getElementById('${id}').click())`, true);
     const report = (p) => wait((h) => h.path.startsWith(`/report?p=${encodeURIComponent(p)}`), `report from ${p}`).then((h) => new URL(h.path, 'http://x').searchParams.get('ref'));
 
     // Link to another site
@@ -253,7 +255,7 @@ app.whenReady().then(async () => {
 
     // Form post: untouched
     await start();
-    await wc.executeJavaScript(`document.getElementById('post').submit()`, true);
+    await wc.executeJavaScript(`setTimeout(() => document.getElementById('post').submit())`, true);
     hit = await wait((h) => h.path.startsWith('/posted'), '/posted');
     assert.equal(hit.method, 'POST');
     assert.equal(hit.path, '/posted?utm_source=x', 'form post left alone');

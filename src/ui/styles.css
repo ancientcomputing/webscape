@@ -171,9 +171,23 @@ body.light #theme-toggle .i-sun { display: none; }
   content: ""; position: absolute; left: -6px; top: 9px; bottom: 9px; width: 3px; border-radius: 3px;
   background: linear-gradient(var(--accent), var(--accent-2));
 }
-.tab.linked { margin-left: 16px; }
-.link-mark { position: absolute; left: -16px; color: var(--faint); display: grid; }
-.link-mark svg { width: 12px; height: 12px; }
+/* Workspaces: a tree. Other tabs sharing the memory are indented under the first. */
+.tab.ws-child { margin-left: 18px; }
+.tab.ws-child::after {        /* connector: down from the tab above, across to this one */
+  content: ""; position: absolute; left: -11px; top: -3px; bottom: -3px; width: 7px;
+  border-left: 1.5px solid var(--line);
+}
+.tab.ws-child.ws-last::after { bottom: 50%; border-bottom: 1.5px solid var(--line); border-bottom-left-radius: 6px; }
+.ws-spacer, .ws-box { display: none; }
+.ws-toggle {
+  display: flex; align-items: center; gap: 1px; height: 20px; padding: 0 3px 0 5px;
+  border: 0; border-radius: 6px; background: none; color: var(--faint); font: inherit; font-size: 11px;
+}
+.ws-toggle svg { width: 12px; height: 12px; fill: none; stroke: currentColor; stroke-width: 1.6; transition: transform .15s; }
+.tab.ws-folded .ws-toggle svg { transform: rotate(-90deg); }
+.ws-count { display: none; }
+.tab.ws-folded .ws-count { display: inline; }
+.ws-toggle:hover { background: var(--wash); color: var(--text); }
 .tab-title { flex: 1; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .tab-close {
   width: 22px; height: 22px; border: 0; border-radius: 6px; background: none;

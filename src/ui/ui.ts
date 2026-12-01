@@ -83,41 +83,98 @@ function avatarFor(tab: TabState): HTMLElement {
 }
 
 let tabsKey = '';
+/** Workspaces whose other tabs are folded away under their first tab (this window only). */
+const collapsed = new Set<number>();
+
 function renderTabs(): void {
   // Blocked counts tick constantly while pages load; only rebuild when something visible changed.
-  const key = JSON.stringify([state.activeId, state.tabs.map((t) => [t.id, t.title, t.url, t.host, t.loading, t.linkedTo])]);
+  const key = JSON.stringify([
+    state.activeId,
+    [...collapsed],
+    state.legacy,
+    state.tabs.map((t) => [t.id, t.title, t.url, t.host, t.loading, t.workspaceId]),
+  ]);
   if (key === tabsKey) return;
   tabsKey = key;
+
+  // A workspace is drawn as a tree: its first tab, with the others indented under it.
+  const firstOf = new Map<number, TabState>();
+  const members = new Map<number, TabState[]>();
+  for (const t of state.tabs) {
+    if (!firstOf.has(t.workspaceId)) firstOf.set(t.workspaceId, t);
+    members.set(t.workspaceId, [...(members.get(t.workspaceId) ?? []), t]);
+  }
+  for (const id of collapsed) if (!members.has(id)) collapsed.delete(id); // workspace gone
+
   const list = $('tabs');
-  list.replaceChildren(
-    ...state.tabs.map((tab) => {
-      const close = h('button', { class: 'tab-close', title: 'Close tab (⌘W)', attrs: { 'aria-label': 'Close tab' } }, icon('m4.5 4.5 7 7M11.5 4.5l-7 7'));
-      close.addEventListener('click', (e) => {
-        e.stopPropagation();
-        void api.invoke('ui:close', tab.id);
-      });
-      const li = h(
-        'li',
+  const rows: HTMLElement[] = [];
+  for (const tab of state.tabs) {
+    const root = firstOf.get(tab.workspaceId)!;
+    const group = members.get(tab.workspaceId)!;
+    const isRoot = root.id === tab.id;
+    const isFolded = collapsed.has(tab.workspaceId);
+    // A folded workspace still shows the tab you're on.
+    if (!isRoot && isFolded && tab.id !== state.activeId) continue;
+
+    const close = h('button', { class: 'tab-close', title: 'Close tab (⌘W)', attrs: { 'aria-label': 'Close tab' } }, icon('m4.5 4.5 7 7M11.5 4.5l-7 7'));
+    close.addEventListener('click', (e) => {
+      e.stopPropagation();
+      void api.invoke('ui:close', tab.id);
+    });
+
+    let toggle: HTMLElement | null = null;
+    if (isRoot && group.length > 1) {
+      const others = group.length - 1;
+      toggle = h(
+        'button',
         {
-          class: `tab${tab.id === state.activeId ? ' active' : ''}${tab.linkedTo != null ? ' linked' : ''}`,
-          title: tab.url ? `${tab.title}\n${tab.url}` : tab.title,
-          attrs: { role: 'tab', 'aria-selected': String(tab.id === state.activeId) },
+          class: 'ws-toggle',
+          title: isFolded ? `Show ${others} more tab${others === 1 ? '' : 's'} in this workspace` : 'Fold this workspace',
+          attrs: { 'aria-label': isFolded ? 'Expand workspace' : 'Collapse workspace', 'aria-expanded': String(!isFolded) },
         },
-        tab.linkedTo != null ? h('span', { class: 'link-mark', title: 'Popup: shares memory with the tab that opened it' }, icon('M6.5 9.5 9.5 6.5M7 4.5l1-1a2.5 2.5 0 0 1 3.5 3.5l-1 1M9 11.5l-1 1A2.5 2.5 0 0 1 4.5 9l1-1')) : null,
-        avatarFor(tab),
-        h('span', { class: 'tab-title', text: tab.title }),
-        close,
+        h('span', { class: 'ws-count', text: String(others) }),
+        h('span', { class: 'ws-box', text: isFolded ? '+' : '–' }),
+        icon('m5 6.5 3 3 3-3'),
       );
-      li.addEventListener('click', () => {
-        closePages();
-        void api.invoke('ui:select', tab.id);
+      toggle.addEventListener('click', (e) => {
+        e.stopPropagation();
+        if (isFolded) collapsed.delete(tab.workspaceId);
+        else collapsed.add(tab.workspaceId);
+        renderTabs();
       });
-      li.addEventListener('auxclick', (e) => {
-        if (e.button === 1) void api.invoke('ui:close', tab.id);
-      });
-      return li;
-    }),
-  );
+    }
+
+    const lastMember = group[group.length - 1].id === tab.id;
+    const cls = ['tab'];
+    if (tab.id === state.activeId) cls.push('active');
+    if (isRoot && group.length > 1) cls.push('ws-root');
+    if (isRoot && isFolded) cls.push('ws-folded');
+    if (!isRoot) cls.push('ws-child');
+    if (!isRoot && (lastMember || isFolded)) cls.push('ws-last');
+    const tip = tab.url ? `${tab.title}\n${tab.url}` : tab.title;
+    const li = h(
+      'li',
+      {
+        class: cls.join(' '),
+        title: isRoot ? tip : `${tip}\nShares memory with “${root.title}”`,
+        attrs: { role: 'tab', 'aria-selected': String(tab.id === state.activeId), 'aria-level': isRoot ? '1' : '2' },
+      },
+      isRoot && group.length === 1 ? h('span', { class: 'ws-spacer' }) : null,
+      avatarFor(tab),
+      h('span', { class: 'tab-title', text: tab.title }),
+      toggle,
+      close,
+    );
+    li.addEventListener('click', () => {
+      closePages();
+      void api.invoke('ui:select', tab.id);
+    });
+    li.addEventListener('auxclick', (e) => {
+      if (e.button === 1) void api.invoke('ui:close', tab.id);
+    });
+    rows.push(li);
+  }
+  list.replaceChildren(...rows);
 }
 
 // ---------------------------------------------------------------------------

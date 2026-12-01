@@ -15,6 +15,8 @@ const http = require('node:http');
 const os = require('node:os');
 const path = require('node:path');
 const assert = require('node:assert/strict');
+// Clicks run after the script returns (setTimeout): a click that navigates can
+// otherwise dispose the page before executeJavaScript resolves.
 
 app.setPath('userData', fs.mkdtempSync(path.join(os.tmpdir(), 'webscape-flip-test-')));
 
@@ -63,7 +65,7 @@ app.whenReady().then(async () => {
     const A = `http://localhost:${P}/a`;
     const tab = tabs.create(A);
     const loaded = (path) => until(() => tab.view.webContents.getURL().endsWith(path) && !tab.view.webContents.isLoading(), `${path} loaded`);
-    const click = (id) => tab.view.webContents.executeJavaScript(`document.getElementById('${id}').click()`, true);
+    const click = (id) => tab.view.webContents.executeJavaScript(`setTimeout(() => document.getElementById('${id}').click())`, true);
     await loaded('/a');
     const first = tab.partition;
     const firstView = tab.view;

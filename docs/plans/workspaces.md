@@ -178,7 +178,12 @@ The smoke test's check that "each tab gets its own session" changes to
    `tabs.ts` (id, partition, name, sites, users), each tab leg points at one,
    sites are added as pages load, `workspaceId` reaches the UI state;
    `scripts/workspaces-test.cjs` (in CI) covers it.
-3. The tree in both looks.
+3. The tree in both looks. **Done:** a workspace's other tabs are indented
+   under its first tab (`renderTabs` in `ui.ts`); tabs joining a workspace are
+   placed after its last tab. Modern: a thin line curving into the last child,
+   and a chevron on the first tab that folds the workspace (showing a count).
+   Legacy: dotted connector lines and a [+]/[–] box. A folded workspace still
+   shows the active tab. Checked in the app in both looks with a pop-up.
 4. ⌘T and ⌘N leading with the address; Rename.
 5. Routing in.
 6. The border going out, including the flip.
