@@ -5,16 +5,22 @@ Repo: https://github.com/ancientcomputing/webscape (public, Apache-2.0).
 The README covers features, layout and build steps; this file covers how we
 work on it and what isn't obvious from the code.
 
-## State as of 24 Nov 2026
+## State as of 1 Dec 2026
 
-- `main` is at the `v0.1.1` tag. CI is green. Nothing is in progress.
+- Code is at `v0.1.1`; later commits are docs only. CI is green. Nothing is in
+  progress.
 - Releases: [0.1.0](https://github.com/ancientcomputing/webscape/releases/tag/v0.1.0)
   and [0.1.1](https://github.com/ancientcomputing/webscape/releases/tag/v0.1.1)
   (Google sign-in fix, gmail.com crash fix, bigger window-drag area, About icon).
-- Next planned feature: **shared tab memory**, see [ROADMAP.md](ROADMAP.md).
+- The project's **goals and principles** are in the README ("Goals"): private
+  by default, yet it feels like a normal browser. Check new features against
+  them. It is a private browser, not an anonymity tool (not "Signal for the
+  web"): IP hiding and legal demands are out of scope.
+- Next planned feature: **workspaces** (they replace the old "shared tab memory"
+  idea), see [ROADMAP.md](ROADMAP.md). Its "Decided" list records the user's
+  calls; work through "Open questions" with the user one at a time. The search
+  workspace idea is backed by a research report kept outside git (below).
 - Known loose ends:
-  - README "Limitations" still says builds are unsigned. They are now signed and
-    notarized; fix that line.
   - One moderate Dependabot alert: `minimatch`, pulled in by electron-builder
     only (build tooling, not shipped). Leave it for Dependabot/upstream.
   - Never tested by hand: Touch ID save and fill of passwords, and bookmarks
@@ -39,7 +45,8 @@ work on it and what isn't obvious from the code.
 1. Node 24 (CI uses 24; npm 11.19+). `npm ci` must pass with the committed
    lockfile. If npm complains the lockfile is out of sync, regenerate it with
    the same npm CI uses (`npx npm@11.19.1 install`) rather than your local npm,
-   and check the diff only adds what you expect.
+   and check the diff only adds what you expect. If the Mac's own npm is
+   older than 11.19, install with `npx npm@11.19.1 ci` too.
 2. Xcode with Swift 6 for the on-device AI helper (`npm run build:ai`).
    Without it the browser still runs, minus Answers. Answers also needs
    Apple Intelligence turned on (macOS 26+).
@@ -114,3 +121,8 @@ Actions PRs; merge them when CI is green.
   and ask the user to try the real drag.
 - `safeStorage` uses the async API (`encryptStringAsync`/`decryptStringAsync`);
   vaults written by the old sync API must still open (the vault test checks).
+- **Research reports** (from deep research) go in `research_notes/` and
+  `reports/` at the repo root and must never be committed: they're listed in
+  `.git/info/exclude`, which is per clone, so add them there on a new Mac.
+  The search-workspace report is "Web search privacy and security risks"; it
+  exists only on the Mac where it was written.

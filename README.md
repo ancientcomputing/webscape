@@ -10,6 +10,21 @@ A private-by-default web browser built on Chromium. Every tab has its own memory
 
 > Status: early prototype (v0.1). It works as a daily browser for basic use, but it hasn't had a security audit. See [Limitations](#limitations).
 
+## Goals
+
+1. **Private by default.** Every tab starts with empty memory, and nothing about your browsing is written to disk unless you chose to keep it. This isn't a mode you switch on, and it's stricter than incognito: tabs don't share memory with each other.
+2. **Feels like a normal browser.** The privacy shouldn't feel like friction. Signing in, moving between a site's pages and coming back to the sites you use should work the way they do in any browser.
+
+### Principles
+
+These decide what gets built and how:
+
+1. **Privacy is the floor, normal is the target.** When the two goals conflict, Webscape Wanderer makes up the difference with something built in, like the password vault. It never quietly loosens the default.
+2. **Forgetting is automatic; keeping is a choice.** Anything you didn't deliberately keep disappears when its tab closes. What you keep, such as passwords and bookmarks, is encrypted, visible in one place and easy to wipe.
+3. **Your identity stays where you used it.** A sign-in works across that site's own pages and doesn't follow you to other sites. When you leave, nothing goes with you: no cookies, no referrer, no tracking tags.
+4. **Built in, not bolted on.** No extensions, and no network requests that the page you're viewing didn't make. Features that need your data, like Answers, run on your device.
+5. **Say plainly what isn't protected.** It doesn't hide your IP address or stop fingerprinting, and doesn't claim to. Webscape Wanderer is a private browser, not an anonymity tool: it stops sites and trackers from following you, but it can't hide you from your network or from legal demands on the services you use. For that, use [Tor Browser](https://www.torproject.org/). See [Limitations](#limitations).
+
 ## What makes it different
 
 | | |
@@ -198,7 +213,6 @@ The folder is `~/Library/Application Support/Webscape Wanderer` on macOS, `%APPD
 - **No Touch ID fallback:** on Macs without Touch ID, and on Windows and Linux, the vault is protected only by your OS login keychain. There is no extra prompt.
 - **Fingerprinting:** tab isolation stops cookie and storage tracking. It doesn't stop browser fingerprinting.
 - **Two-step logins:** sign-ins where the username and password are on separate pages may save without the username.
-- **Unsigned builds:** builds aren't code-signed yet, so macOS asks you to approve them on first launch.
 
 ## Keeping the engine current
 
@@ -221,7 +235,7 @@ The vault and bookmarks tests use their own keychain entries and a temporary fol
 
 ## Contributing
 
-Issues and pull requests are welcome. Please keep the core promise intact: **no browsing data on disk, no extensions, and no network requests that aren't made by the page you're viewing.** Report security problems privately (see [SECURITY.md](SECURITY.md)), not in public issues. Planned features are listed in [ROADMAP.md](ROADMAP.md).
+Issues and pull requests are welcome. Please keep to the [goals and principles](#goals), above all: **no browsing data on disk unless the user chose to keep it, no extensions, and no network requests that aren't made by the page you're viewing.** Report security problems privately (see [SECURITY.md](SECURITY.md)), not in public issues. Planned features are listed in [ROADMAP.md](ROADMAP.md).
 
 ## License
 
