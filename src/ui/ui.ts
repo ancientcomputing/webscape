@@ -39,7 +39,7 @@ function icon(d: string): SVGSVGElement {
 let state: AppState = {
   tabs: [], activeId: null, vaultUnlocked: false, vaultAvailable: true, legacy: false, theme: 'system', dark: true,
   bookmarks: { available: true, unlocked: false, touchIDRequired: false, activeId: null },
-  loginForm: null, savePrompt: null, search: null, answersFirst: false, insights: null,
+  loginForm: null, savePrompt: null, search: null, answersFirst: false, insights: null, addressTarget: null,
 };
 let vaultOpen = false;
 let fillChoices: { origin: string; entries: VaultEntrySummary[] } | null = null;
@@ -258,11 +258,15 @@ for (const field of [legacyAddress]) {
   });
   field.addEventListener('blur', () => {
     editingAddress = false;
+    field.placeholder = '';
+    // Leaving the field cancels a pending ⌘T / ⌘N (a small delay lets Return land first).
+    if (state.addressTarget) setTimeout(() => state.addressTarget && void api.invoke('ui:addressCancel'), 200);
     renderChrome();
   });
   field.addEventListener('keydown', (e) => {
     if (e.key === 'Escape') {
       field.value = activeTab()?.url ?? '';
+      if (state.addressTarget) void api.invoke('ui:addressCancel');
       void api.invoke('ui:focusPage');
     }
   });
@@ -1045,6 +1049,11 @@ api.onCommand((cmd) => {
     closePages();
     if (state.legacy) {
       legacyAddress.focus();
+      // ⌘T / ⌘N: start empty, labelled with where the new tab will go.
+      if (state.addressTarget) {
+        legacyAddress.value = '';
+        legacyAddress.placeholder = state.addressTarget.label;
+      }
       legacyAddress.select();
     } else {
       openAddressBox('edit');

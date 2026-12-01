@@ -138,13 +138,17 @@ function go(value: string): void {
 function setMode(next: 'peek' | 'edit'): void {
   mode = next;
   pop.dataset.mode = next;
-  hint.textContent = next === 'edit' ? 'Return to go · Esc to cancel' : 'Click to edit';
+  // ⌘T / ⌘N: the box opens empty, labelled with where the new tab will go.
+  const target = next === 'edit' ? state?.addressTarget : null;
+  pop.classList.toggle('new', !!target);
+  edit.placeholder = target ? `${target.label}: search or enter address` : 'Search or enter address';
+  hint.textContent = target ? `${target.label} · Return to open · Esc to cancel` : next === 'edit' ? 'Return to go · Esc to cancel' : 'Click to edit';
   matches = [];
   selected = -1;
   renderSuggestions();
   renderStar();
   if (next === 'edit') {
-    edit.value = activeTab()?.url ?? '';
+    edit.value = target ? '' : (activeTab()?.url ?? '');
     autosize();
     edit.focus();
     edit.select();

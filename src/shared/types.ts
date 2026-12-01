@@ -46,6 +46,8 @@ export interface AppState {
   answersFirst: boolean;
   /** AI analysis of the active tab's search results, if one was started. */
   insights: InsightsState | null;
+  /** Set while the address box is open for ⌘T (a new tab in a workspace) or ⌘N (a new workspace). */
+  addressTarget: AddressTarget | null;
 }
 
 /** One search result, as read and judged by the on-device model. */
@@ -118,5 +120,11 @@ export interface VaultEntrySummary {
 export type ThemeSetting = 'system' | 'light' | 'dark';
 
 export type NavAction = 'back' | 'forward' | 'reload' | 'stop';
+
+export interface AddressTarget {
+  kind: 'new-tab' | 'new-workspace';
+  /** What to show, e.g. "New tab in google.com" or "New workspace". */
+  label: string;
+}
 
 export type UICommand = 'focus-address' | 'toggle-vault' | 'toggle-bookmarks' | 'new-tab-focus';

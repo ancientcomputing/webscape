@@ -184,7 +184,12 @@ The smoke test's check that "each tab gets its own session" changes to
    and a chevron on the first tab that folds the workspace (showing a count).
    Legacy: dotted connector lines and a [+]/[–] box. A folded workspace still
    shows the active tab. Checked in the app in both looks with a pop-up.
-4. ⌘T and ⌘N leading with the address; Rename.
+4. ⌘T and ⌘N leading with the address; Rename. **⌘T and ⌘N done:** File →
+   New Tab (⌘T) and New Workspace (⌘N) open the address box first, labelled
+   "New tab in <site>" or "New workspace" (the floating box in the modern
+   look, the Location field in Legacy); Return creates the tab, Esc or
+   clicking away creates nothing. The sidebar's + and "New tab" buttons do ⌘T.
+   Checked in the app in both looks. Rename is still to do.
 5. Routing in.
 6. The border going out, including the flip.
 7. Add to Workspace and admitted-site cleanup.

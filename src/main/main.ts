@@ -182,7 +182,45 @@ function buildState(): AppState {
     search: active && searchQuery(active.url) ? { query: searchQuery(active.url)! } : null,
     answersFirst: settings.answersFirst,
     insights: active && insights ? insights.state(active.id, active.url) : null,
+    addressTarget: addressTarget ? { kind: addressTarget.kind, label: addressTarget.label } : null,
   };
+}
+
+// ---------------------------------------------------------------------------
+// ⌘T and ⌘N lead with the address: the address box opens first, and the tab is
+// only created when you press Return (Esc or clicking away creates nothing).
+// ---------------------------------------------------------------------------
+let addressTarget: { kind: 'new-tab' | 'new-workspace'; label: string; partition: string | null } | null = null;
+
+function startNew(kind: 'new-tab' | 'new-workspace'): void {
+  const ws = tabs?.active?.workspace;
+  const where = ws ? (ws.name ?? [...ws.sites][0] ?? null) : null;
+  addressTarget =
+    kind === 'new-tab' && ws
+      ? { kind, label: where ? `New tab in ${where}` : 'New tab in this workspace', partition: ws.partition }
+      : { kind: 'new-workspace', label: 'New workspace', partition: null };
+  pushState();
+  // State goes out on the next tick; the address field must see the target first.
+  setImmediate(() => sendCommand('focus-address'));
+}
+
+function cancelNew(): void {
+  if (!addressTarget) return;
+  addressTarget = null;
+  pushState();
+}
+
+/** Open what was typed for ⌘T / ⌘N. Returns false if no new tab was pending. */
+function finishNew(input: string): boolean {
+  const target = addressTarget;
+  if (!target || !tabs) return false;
+  addressTarget = null;
+  const url = resolveInput(input);
+  // The workspace may have closed while the box was open; then it's a fresh one.
+  if (target.kind === 'new-tab' && target.partition && tabs.workspaceByPartition(target.partition)) tabs.create(url, { partition: target.partition });
+  else tabs.create(url);
+  pushState();
+  return true;
 }
 
 /** A short message in the sidebar. action 'undo' adds an Undo button (for removed bookmarks). */
@@ -462,6 +500,7 @@ function openPopover(mode: 'peek' | 'edit', anchor?: { x: number; y: number }): 
 function closePopover(refocusPage: boolean): void {
   if (!win || !popover || !popoverMode) return;
   popoverMode = null;
+  cancelNew();
   win.contentView.removeChildView(popover);
   if (refocusPage) tabs?.active?.view.webContents.focus();
 }
@@ -485,12 +524,18 @@ function copySecret(text: string): void {
 function registerUIHandlers(): void {
   handle('ui:state', () => buildState());
   handle('ui:newTab', (url?: string) => {
-    tabs?.create(url ? resolveInput(url) : undefined);
-    if (!url) sendCommand('focus-address');
+    if (url) tabs?.create(resolveInput(url));
+    else startNew('new-tab');
   });
+  handle('ui:newWorkspace', () => startNew('new-workspace'));
+  handle('ui:addressCancel', () => cancelNew());
   handle('ui:select', (id: number) => tabs?.select(id));
   handle('ui:close', (id: number) => tabs?.close(id));
   handle('ui:navigate', (input: string) => {
+    if (typeof input === 'string' && finishNew(input)) {
+      closePopover(false);
+      return;
+    }
     closePopover(false);
     const tab = tabs?.active;
     if (!tab) return;
@@ -692,7 +737,8 @@ function buildMenu(): void {
     {
       label: 'File',
       submenu: [
-        { label: 'New Private Tab', accelerator: 'CmdOrCtrl+T', click: () => { tabs?.create(); sendCommand('focus-address'); } },
+        { label: 'New Tab', accelerator: 'CmdOrCtrl+T', click: () => startNew('new-tab') },
+        { label: 'New Workspace', accelerator: 'CmdOrCtrl+N', click: () => startNew('new-workspace') },
         { label: 'Close Tab', accelerator: 'CmdOrCtrl+W', click: () => tabs?.activeId != null && tabs.close(tabs.activeId) },
         { type: 'separator' },
         { label: 'Open Location…', accelerator: 'CmdOrCtrl+L', click: () => sendCommand('focus-address') },
