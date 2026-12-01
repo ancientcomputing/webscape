@@ -4,6 +4,19 @@ Ideas we plan to build, in order. Nothing here is promised or scheduled yet.
 Each one should serve the [goals and principles](README.md#goals) in the
 README.
 
+## Milestones
+
+Each release is small enough to dogfood before the next one starts. A build
+plan for each is written just before work on it begins, against the code as it
+is then, in [docs/plans/](docs/plans/).
+
+| Release | What ships | Build plan |
+|---|---|---|
+| 0.2 | Link cleaning | [link-cleaning.md](docs/plans/link-cleaning.md) |
+| 0.3 | Workspaces in memory only: the tree, ⌘T, borders, admitting sites, bringing tabs in, renaming | to do |
+| 0.4 | The search workspace | to do |
+| 0.5 | Keeping workspaces across a quit: encrypted save, 30+30-day expiry and holding area, one Touch ID per launch, lock on sleep | to do |
+
 ## Link cleaning (first)
 
 **Problem.** When you follow a link to another site, the click can still be
