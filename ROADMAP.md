@@ -1,7 +1,29 @@
 # Roadmap
 
-Ideas we plan to build. Nothing here is promised or scheduled yet. Each one
-should serve the [goals and principles](README.md#goals) in the README.
+Ideas we plan to build, in order. Nothing here is promised or scheduled yet.
+Each one should serve the [goals and principles](README.md#goals) in the
+README.
+
+## Link cleaning (first)
+
+**Problem.** When you follow a link to another site, the click can still be
+traced: redirect wrappers log it, the referrer tells the destination where you
+came from, and tracking tags ride along in the URL. This works against
+principle 3, and both workspaces and the search workspace below depend on it.
+
+**Idea.** On every link that goes to a different site:
+
+- **Unwrap redirects.** Links through `google.com/url?q=…`, Facebook's
+  `l.php` and similar wrappers go straight to the real destination, so the
+  wrapper never sees the click. Google's `google.com/goto` links hide the
+  destination in a token and can't be unwrapped; they're followed without any
+  Google cookies instead.
+- **Send no referrer.** Not even the origin, which browsers send by default.
+- **Strip tracking tags** (`utm_*`, `gclid`, `msclkid` and others), reusing the
+  list the bookmark cleaner already uses.
+
+It doesn't need workspaces: each new tab already starts with empty memory, so
+it's useful on its own and ships first.
 
 ## Workspaces
 
@@ -65,24 +87,44 @@ which tabs can see each other's memory.
 - **In the sidebar, a workspace is a tree,** like forked sessions in Claude
   Code: its other tabs are indented under the tab it started from. Indented
   means "shares memory", which is already how pop-ups are shown.
-
-**Open questions.**
-
-- A dedicated **search workspace**. Searching may be the riskiest thing people
-  do online, for privacy (queries reveal intent, health, legal trouble) and
-  for security (malicious ads and poisoned results). Search could get its own
-  kind of workspace, separate from any identity, where every result opens in a
-  fresh, cleaned workspace. As far as we know, no mainstream browser
-  separates searching from being signed in. Both claims need research.
-- Whether workspaces can be named and coloured, and how the tree looks in
-  Legacy mode.
-- What happens when you type the address of an outside site into a workspace
-  tab: the tab leaves the workspace, or the page opens in a new one.
-- Whether a kept workspace expires by time since last use or since sign-in,
-  and whether it needs Touch ID to open.
-- Whether dragging a tab into a workspace should be allowed. Moving memory
-  between tabs that already have pages loaded is probably not worth it.
-- Whether to clean links as they leave a workspace (unwrapping Google's
-  `google.com/url?q=` redirects, dropping the referrer, removing tracking
-  tags). This follows from principle 3 and may come first, since it's useful
-  even without workspaces.
+- **In Legacy mode, the tree is drawn the classic way:** dotted connector
+  lines and a [+]/[–] box on the root tab to collapse it, as in Windows 95
+  Explorer. One-tab workspaces look like tabs do today.
+- **Workspaces can be renamed.** No colours for now.
+- **Typing an address into a workspace tab:** if the site obviously belongs to
+  the workspace (google.com in the Google workspace), it opens there.
+  Otherwise it opens in a new one-tab workspace, which you can then bring into
+  an existing workspace. We'll dogfood this to see how it feels.
+- **Bringing a tab into a workspace reloads it there.** A tab can't change its
+  memory once a page has loaded, so its page is reloaded inside the target
+  workspace (losing any sign-in or form input it had). Done by dragging, if
+  dragging can be made bug-free, or by right-click → Add to Workspace → choose.
+  To be dogfooded.
+- **Kept workspaces expire by time since last use.** An unused workspace first
+  moves to a holding area, where it can still be restored, and is later
+  removed completely. After 30 days unused it moves to the holding area; 30
+  days later it's removed.
+- **Kept workspaces unlock with Touch ID,** never a typed password. Macs
+  without Touch ID fall back to the OS keychain alone, as the vault does.
+- **One Touch ID per launch** unlocks everything at once: kept workspaces, the
+  password vault and bookmarks (if they're set to need Touch ID). No prompt per
+  workspace, and no Keychain Access-style repeated prompts.
+- **Everything locks again when the Mac sleeps,** replacing today's re-lock
+  after 10 idle minutes for the vault and bookmarks. Kept workspaces lock too:
+  their open tabs stay loaded but are covered until Touch ID, so you come back
+  to exactly where you were (as Safari does with private windows).
+- **Search gets its own workspace.** Searches from the address bar, and
+  Answers, run in a search workspace with no sign-ins, and every result opens
+  in a fresh, cleaned one-tab workspace. Search isn't the commonest way people
+  get hurt online (email phishing, stolen passwords and social-media scams
+  cause more harm), but it's where privacy and security meet: queries reveal
+  intent and logs with names removed still identify people (AOL, 2006); courts
+  in Colorado (2023) and Pennsylvania (2025) let "keyword warrant" evidence
+  stand; and search is the main route to sites you've never visited, which
+  malicious ads and poisoned results exploit (2022–2026). As far as we know,
+  no mainstream browser separates searching from your sign-ins and isolates
+  every result by default. It doesn't hide your IP address, stop keyword
+  warrants against the search engine, or stop you pasting a command or
+  running a download (principle 5). Google now hides result destinations
+  behind `google.com/goto` redirects, which results must follow without
+  Google's cookies.

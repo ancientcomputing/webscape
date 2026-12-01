@@ -16,10 +16,12 @@ work on it and what isn't obvious from the code.
   by default, yet it feels like a normal browser. Check new features against
   them. It is a private browser, not an anonymity tool (not "Signal for the
   web"): IP hiding and legal demands are out of scope.
-- Next planned feature: **workspaces** (they replace the old "shared tab memory"
-  idea), see [ROADMAP.md](ROADMAP.md). Its "Decided" list records the user's
-  calls; work through "Open questions" with the user one at a time. The search
-  workspace idea is backed by a research report kept outside git (below).
+- Next planned feature: **link cleaning** (unwrap redirects, no referrer, strip
+  tracking tags), then **workspaces** (they replace the old "shared tab memory"
+  idea), see [ROADMAP.md](ROADMAP.md). All open questions were settled with
+  the user on 1 Dec 2026; its "Decided" list records their calls, and items
+  marked "dogfood" should be tried in the real app before being finalised. The
+  search workspace is backed by a research report kept outside git (below).
 - Known loose ends:
   - One moderate Dependabot alert: `minimatch`, pulled in by electron-builder
     only (build tooling, not shipped). Leave it for Dependabot/upstream.
