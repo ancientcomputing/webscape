@@ -14,6 +14,8 @@ export interface TabState {
   blocked: number;
   /** Tab opened as a popup by another tab: it shares that tab's memory so sign-in popups work. */
   linkedTo: number | null;
+  /** The workspace (shared memory) the tab's current page belongs to. */
+  workspaceId: number;
 }
 
 export interface SavePrompt {

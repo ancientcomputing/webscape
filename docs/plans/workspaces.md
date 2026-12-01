@@ -174,7 +174,10 @@ The smoke test's check that "each tab gets its own session" changes to
 1. Prototype flipping with Back (risk 4) on its own, since the fallback
    changes the design.
 2. Model only: workspaces own partitions, every tab is a workspace of one.
-   Nothing visible changes; all tests pass.
+   Nothing visible changes; all tests pass. **Done:** `Workspace` in
+   `tabs.ts` (id, partition, name, sites, users), each tab leg points at one,
+   sites are added as pages load, `workspaceId` reaches the UI state;
+   `scripts/workspaces-test.cjs` (in CI) covers it.
 3. The tree in both looks.
 4. ⌘T and ⌘N leading with the address; Rename.
 5. Routing in.

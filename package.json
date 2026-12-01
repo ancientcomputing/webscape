@@ -19,6 +19,7 @@
     "test:reader": "npm run build && electron scripts/reader-test.cjs",
     "test:links": "npm run build && electron scripts/links-test.cjs",
     "test:flip": "npm run build && electron scripts/flip-test.cjs",
+    "test:workspaces": "npm run build && electron scripts/workspaces-test.cjs",
     "release:mac": "scripts/release-mac.sh"
   },
   "build": {

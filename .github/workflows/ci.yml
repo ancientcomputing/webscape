@@ -80,3 +80,8 @@ jobs:
       - name: Flip test
         timeout-minutes: 3
         run: npx electron scripts/flip-test.cjs
+
+      # Workspaces: which tabs share memory, the sites each covers, and wiping.
+      - name: Workspaces test
+        timeout-minutes: 3
+        run: npx electron scripts/workspaces-test.cjs

@@ -3,7 +3,7 @@ import crypto from 'node:crypto';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import type { TabState } from '../shared/types';
-import { isSignInFlow, leavesSite } from './links';
+import { isSignInFlow, leavesSite, siteOf } from './links';
 import { blockedCount, forgetBlockedCount, matchSignInIdentity, setupSession } from './privacy';
 
 export const START_PAGE = pathToFileURL(path.join(__dirname, '../ui/newtab.html')).href;
@@ -19,12 +19,28 @@ export function isStartPage(url: string): boolean {
 const ERROR_PAGE = pathToFileURL(path.join(__dirname, '../ui/error.html')).href;
 
 /**
+ * A workspace: one memory (an in-memory partition) and the tabs that use it.
+ * Every tab starts as a workspace of one; pop-ups join their opener's.
+ * When its last tab closes, its memory is wiped.
+ */
+export interface Workspace {
+  readonly id: number;
+  readonly partition: string;
+  /** Set by renaming; until then the workspace is shown by its site. */
+  name: string | null;
+  /** Sites (registrable domains) it covers: its pages' sites, added as they load. */
+  readonly sites: Set<string>;
+  /** Pages (leg views) that use it. */
+  users: number;
+}
+
+/**
  * One memory a tab has been through. A link to another site "flips" the tab to
  * a fresh memory; the old one stays alive, hidden, so Back can return to it.
  */
 interface Leg {
   view: WebContentsView;
-  partition: string;
+  workspace: Workspace;
   /** The view's history length when the tab flipped away from it. If it changes
    *  (a new page was visited after coming Back), the legs after it are gone. */
   lengthAtFlip?: number;
@@ -34,7 +50,8 @@ export interface Tab {
   id: number;
   /** The view showing now (legs[index].view). */
   view: WebContentsView;
-  /** Its memory partition (legs[index].partition). */
+  /** Its workspace (legs[index].workspace) and that workspace's partition. */
+  workspace: Workspace;
   partition: string;
   legs: Leg[];
   index: number;
@@ -73,7 +90,9 @@ export class TabManager {
   private nextId = 1;
   /** Legacy mode: square page corners and the retro start page. */
   legacy = false;
-  private partitionUsers = new Map<string, number>();
+  /** Live workspaces by partition. */
+  private readonly workspaces = new Map<string, Workspace>();
+  private nextWorkspaceId = 1;
 
   constructor(
     private readonly win: BaseWindow,
@@ -103,11 +122,21 @@ export class TabManager {
     return this.tabs.find((t) => t.view.webContents === wc);
   }
 
-  /** A new in-memory partition, hardened and counted. */
-  private usePartition(partition: string = `tab-${crypto.randomUUID()}`): string {
-    setupSession(session.fromPartition(partition), () => (this.win.isDestroyed() ? null : this.win), () => this.changed());
-    this.partitionUsers.set(partition, (this.partitionUsers.get(partition) ?? 0) + 1);
-    return partition;
+  /** Join the workspace using `partition`, or start a new one (fresh, hardened memory). */
+  private useWorkspace(partition?: string): Workspace {
+    let ws = partition ? this.workspaces.get(partition) : undefined;
+    if (!ws) {
+      ws = { id: this.nextWorkspaceId++, partition: partition ?? `tab-${crypto.randomUUID()}`, name: null, sites: new Set(), users: 0 };
+      this.workspaces.set(ws.partition, ws);
+      setupSession(session.fromPartition(ws.partition), () => (this.win.isDestroyed() ? null : this.win), () => this.changed());
+    }
+    ws.users++;
+    return ws;
+  }
+
+  /** The live workspace using this partition, if any. */
+  workspaceByPartition(partition: string): Workspace | undefined {
+    return this.workspaces.get(partition);
   }
 
   private makeView(partition: string, webContents?: WebContents): WebContentsView {
@@ -118,14 +147,16 @@ export class TabManager {
   }
 
   create(url: string = startPageUrl(this.legacy), opts: { partition?: string; webContents?: WebContents; linkedTo?: number; background?: boolean } = {}): Tab {
-    const partition = this.usePartition(opts.partition);
+    const workspace = this.useWorkspace(opts.partition);
+    const partition = workspace.partition;
     const view = this.makeView(partition, opts.webContents);
 
     const tab: Tab = {
       id: this.nextId++,
       view,
+      workspace,
       partition,
-      legs: [{ view, partition }],
+      legs: [{ view, workspace }],
       index: 0,
       linkedTo: opts.linkedTo ?? null,
       title: 'New Tab',
@@ -190,6 +221,9 @@ export class TabManager {
       if (details.isMainFrame && !details.isSameDocument) forgetBlockedCount(wc.id);
     });
     wc.on('did-navigate', (_e, url) => {
+      // Every page a workspace's tabs load adds its site to the workspace.
+      const site = siteOf(url);
+      if (site) this.workspaces.get(partition)?.sites.add(site);
       if (!showing()) return;
       this.pruneForward(tab);
       tab.hasLoginForm = false;
@@ -280,10 +314,10 @@ export class TabManager {
     this.dropLegsAfter(tab, tab.index);
     const leg = tab.legs[tab.index];
     leg.lengthAtFlip = leg.view.webContents.navigationHistory.length();
-    const partition = this.usePartition();
-    const view = this.makeView(partition);
-    tab.legs.push({ view, partition });
-    this.wire(tab, view, partition);
+    const workspace = this.useWorkspace();
+    const view = this.makeView(workspace.partition);
+    tab.legs.push({ view, workspace });
+    this.wire(tab, view, workspace.partition);
     this.showLeg(tab, tab.legs.length - 1);
     tab.url = url;
     tab.title = url;
@@ -310,7 +344,7 @@ export class TabManager {
     const wcId = leg.view.webContents.id;
     if (!leg.view.webContents.isDestroyed()) leg.view.webContents.close();
     forgetBlockedCount(wcId);
-    this.release(leg.partition);
+    this.release(leg.workspace);
   }
 
   private showLeg(tab: Tab, i: number): void {
@@ -318,7 +352,8 @@ export class TabManager {
     const leg = tab.legs[i];
     tab.index = i;
     tab.view = leg.view;
-    tab.partition = leg.partition;
+    tab.workspace = leg.workspace;
+    tab.partition = leg.workspace.partition;
     const wc = leg.view.webContents;
     const url = wc.getURL();
     if (url) tab.url = url.startsWith(ERROR_PAGE) ? (new URL(url).searchParams.get('u') ?? url) : url;
@@ -396,15 +431,11 @@ export class TabManager {
     this.changed();
   }
 
-  /** When the last tab using a memory partition closes, wipe it. */
-  private release(partition: string): void {
-    const n = (this.partitionUsers.get(partition) ?? 1) - 1;
-    if (n > 0) {
-      this.partitionUsers.set(partition, n);
-      return;
-    }
-    this.partitionUsers.delete(partition);
-    const ses = session.fromPartition(partition);
+  /** When the last page using a workspace closes, wipe its memory. */
+  private release(ws: Workspace): void {
+    if (--ws.users > 0) return;
+    this.workspaces.delete(ws.partition);
+    const ses = session.fromPartition(ws.partition);
     ses.clearStorageData().catch(() => {});
     ses.clearCache().catch(() => {});
     ses.clearAuthCache().catch(() => {});
@@ -460,6 +491,7 @@ export class TabManager {
         canGoForward: this.canGoForward(t),
         blocked: wc.isDestroyed() ? 0 : blockedCount(wc.id),
         linkedTo: t.linkedTo,
+        workspaceId: t.workspace.id,
       };
     });
   }

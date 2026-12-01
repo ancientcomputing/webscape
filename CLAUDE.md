@@ -74,6 +74,7 @@ npx electron scripts/bookmarks-test.cjs                 # BOOKMARKS TEST PASSED
 npx electron scripts/reader-test.cjs                    # page reader (Answers)
 npx electron scripts/links-test.cjs                     # LINKS TEST PASSED
 npx electron scripts/flip-test.cjs                      # FLIP TEST PASSED
+npx electron scripts/workspaces-test.cjs                # WORKSPACES TEST PASSED
 ```
 
 CI (`.github/workflows/ci.yml`, macos-latest) runs all of these plus the AI
