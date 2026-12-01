@@ -8,7 +8,10 @@ work on it and what isn't obvious from the code.
 ## State as of 1 Dec 2026
 
 - Released code is `v0.1.1`. **Link cleaning (0.2) is built and tested** on
-  `main` but not released yet; see `docs/plans/link-cleaning.md` ("Outcome").
+  `main` but not released: on 1 Dec 2026 the user chose not to publish it yet.
+  A signed, notarized 0.2.0 DMG was built locally (`release/`, not in git);
+  the version in `package.json` is still 0.1.1. Untested by hand: a card
+  payment with a bank check (3-D Secure).
 - Releases: [0.1.0](https://github.com/ancientcomputing/webscape/releases/tag/v0.1.0)
   and [0.1.1](https://github.com/ancientcomputing/webscape/releases/tag/v0.1.1)
   (Google sign-in fix, gmail.com crash fix, bigger window-drag area, About icon).

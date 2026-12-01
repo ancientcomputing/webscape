@@ -13,7 +13,7 @@ is then, in [docs/plans/](docs/plans/).
 | Release | What ships | Build plan |
 |---|---|---|
 | 0.2 | Link cleaning | [link-cleaning.md](docs/plans/link-cleaning.md) |
-| 0.3 | Workspaces in memory only: the tree, ⌘T, borders, admitting sites, bringing tabs in, renaming | to do |
+| 0.3 | Workspaces in memory only: the tree, ⌘T, borders, admitting sites, bringing tabs in, renaming | [workspaces.md](docs/plans/workspaces.md) |
 | 0.4 | The search workspace | to do |
 | 0.5 | Keeping workspaces across a quit: encrypted save, 30+30-day expiry and holding area, one Touch ID per launch, lock on sleep | to do |
 
@@ -50,8 +50,7 @@ tab. This is private, but it doesn't feel like a normal browser.
 **Idea.** Make the **workspace**, not the tab, the basic unit. A workspace is
 one identity, one memory and the tabs that use it.
 
-- **A tab is the smallest workspace.** A link from a search result, a bookmark
-  or ⌘T opens as a one-tab workspace with empty memory, as tabs do today.
+- **A tab is the smallest workspace,** a workspace of one.
 - **A workspace can grow.** Add tabs, admit other sites, give it a name (for
   example "Google"), or choose to keep it across a quit.
 - **Inside a workspace it's a normal browser.** Tabs share sign-ins, cookies and
@@ -60,8 +59,12 @@ one identity, one memory and the tabs that use it.
   - *Going in:* a site joins a workspace only if it belongs there or you admit
     it. For example, "Continue with Google" on ChatGPT offers to let ChatGPT
     into the Google workspace for that tab only.
-  - *Going out:* a link to a site outside the workspace opens in a new, clean
-    workspace with no cookies, referrer or tracking tags from the old one.
+  - *Going out:* a link to a site outside the workspace leaves it, with fresh
+    memory and no cookies, referrer or tracking tags from the old one.
+
+The rule behind the border: memory carries across sites only when **you**
+choose the destination (typing an address, Add to Workspace), never when a
+**page** does (a link).
 
 One concept replaces three. Other browsers separate who you're signed in as
 (profiles), how tabs are organised (tab groups, windows) and saved tab sets
@@ -85,8 +88,11 @@ which tabs can see each other's memory.
 
 **Decided.**
 
-- **⌘T inside a workspace** opens a new tab in that workspace, as in a normal
-  browser. A separate command opens a fresh one-tab workspace.
+- **"New" commands lead with the address,** with no blank tab first: ⌘T
+  (New Tab) asks for an address and opens it in the current workspace; ⌘N
+  (New Workspace) opens it in a fresh workspace, even if another workspace
+  already has that site. Two workspaces on the same site stay separate unless
+  you connect them.
 - **A workspace's sites default to its domain.** A workspace started on
   mail.google.com covers every `*.google.com` page (Docs, Drive, sign-in).
   You can admit other sites, such as chatgpt.com.
@@ -104,10 +110,20 @@ which tabs can see each other's memory.
   lines and a [+]/[–] box on the root tab to collapse it, as in Windows 95
   Explorer. One-tab workspaces look like tabs do today.
 - **Workspaces can be renamed.** No colours for now.
-- **Typing an address into a workspace tab:** if the site obviously belongs to
-  the workspace (google.com in the Google workspace), it opens there.
-  Otherwise it opens in a new one-tab workspace, which you can then bring into
-  an existing workspace. We'll dogfood this to see how it feels.
+- **Typing an address is always in place,** as in today's browsers: on
+  nytimes.com, type latimes.com and the tab goes there with the same memory,
+  and Back returns. The workspace now covers both sites. (So typing a new
+  site into a Gmail tab carries the Google sign-in along; accepted.)
+- **Links to other sites leave the workspace.** In a workspace of one, the
+  tab flips in place to fresh memory, and Back flips back to the old
+  workspace, which stays alive while it's in the tab's history. In a bigger
+  workspace, the link opens in a new tab with fresh memory.
+- **Going in:** a link that opens a new tab to a site another workspace owns
+  (docs.google.com from Slack while Gmail is open) opens in that workspace,
+  signed in. Search results never do.
+- **Bookmarks** open in a fresh workspace on a plain click, as today.
+  Right-click offers Open Here, Open in New Tab (this workspace) and Open in
+  New Workspace.
 - **Bringing a tab into a workspace reloads it there.** A tab can't change its
   memory once a page has loaded, so its page is reloaded inside the target
   workspace (losing any sign-in or form input it had). Done by dragging, if
