@@ -498,10 +498,11 @@ function registerUIHandlers(): void {
     tab.view.webContents.focus();
   });
   handle('ui:nav', (action: NavAction) => {
-    const wc = tabs?.active?.view.webContents;
-    if (!wc) return;
-    if (action === 'back' && wc.navigationHistory.canGoBack()) wc.navigationHistory.goBack();
-    if (action === 'forward' && wc.navigationHistory.canGoForward()) wc.navigationHistory.goForward();
+    const tab = tabs?.active;
+    const wc = tab?.view.webContents;
+    if (!tab || !wc) return;
+    if (action === 'back') tabs!.goBack(tab);
+    if (action === 'forward') tabs!.goForward(tab);
     if (action === 'reload') wc.reload();
     if (action === 'stop') wc.stop();
   });
@@ -737,8 +738,8 @@ function buildMenu(): void {
     {
       label: 'Navigate',
       submenu: [
-        { label: 'Back', accelerator: 'CmdOrCtrl+[', click: () => wc()?.navigationHistory.goBack() },
-        { label: 'Forward', accelerator: 'CmdOrCtrl+]', click: () => wc()?.navigationHistory.goForward() },
+        { label: 'Back', accelerator: 'CmdOrCtrl+[', click: () => tabs?.active && tabs.goBack(tabs.active) },
+        { label: 'Forward', accelerator: 'CmdOrCtrl+]', click: () => tabs?.active && tabs.goForward(tabs.active) },
         { type: 'separator' },
         { label: 'Next Tab', accelerator: 'Ctrl+Tab', click: () => tabs?.selectRelative(1) },
         { label: 'Previous Tab', accelerator: 'Ctrl+Shift+Tab', click: () => tabs?.selectRelative(-1) },

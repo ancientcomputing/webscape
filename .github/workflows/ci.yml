@@ -74,3 +74,9 @@ jobs:
       - name: Link cleaning test
         timeout-minutes: 3
         run: npx electron scripts/links-test.cjs
+
+      # Flipping: a cross-site link loads in the same tab with fresh memory,
+      # and Back/Forward move between memories.
+      - name: Flip test
+        timeout-minutes: 3
+        run: npx electron scripts/flip-test.cjs

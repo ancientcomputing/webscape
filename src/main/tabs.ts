@@ -1,8 +1,9 @@
-import { BaseWindow, clipboard, Menu, session, WebContents, WebContentsView, WebPreferences } from 'electron';
+import { BaseWindow, clipboard, ipcMain, Menu, session, WebContents, WebContentsView, WebPreferences } from 'electron';
 import crypto from 'node:crypto';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import type { TabState } from '../shared/types';
+import { isSignInFlow, leavesSite } from './links';
 import { blockedCount, forgetBlockedCount, matchSignInIdentity, setupSession } from './privacy';
 
 export const START_PAGE = pathToFileURL(path.join(__dirname, '../ui/newtab.html')).href;
@@ -17,10 +18,26 @@ export function isStartPage(url: string): boolean {
 }
 const ERROR_PAGE = pathToFileURL(path.join(__dirname, '../ui/error.html')).href;
 
-export interface Tab {
-  id: number;
+/**
+ * One memory a tab has been through. A link to another site "flips" the tab to
+ * a fresh memory; the old one stays alive, hidden, so Back can return to it.
+ */
+interface Leg {
   view: WebContentsView;
   partition: string;
+  /** The view's history length when the tab flipped away from it. If it changes
+   *  (a new page was visited after coming Back), the legs after it are gone. */
+  lengthAtFlip?: number;
+}
+
+export interface Tab {
+  id: number;
+  /** The view showing now (legs[index].view). */
+  view: WebContentsView;
+  /** Its memory partition (legs[index].partition). */
+  partition: string;
+  legs: Leg[];
+  index: number;
   linkedTo: number | null;
   title: string;
   /** The URL the user is on (for error pages: the URL that failed). */
@@ -64,7 +81,19 @@ export class TabManager {
     private readonly changed: () => void,
     /** Give keyboard focus back to the address bar. */
     private readonly focusAddress: () => void,
-  ) {}
+  ) {
+    // Asked by page-preload.ts on a plain click of a link: may the page follow it
+    // in this memory? If not, the click is cancelled and the link opens here,
+    // either flipping the tab to a fresh memory or in a new tab.
+    ipcMain.removeAllListeners('page:border');
+    ipcMain.on('page:border', (e, from: unknown, href: unknown) => {
+      const tab = this.byWebContents(e.sender);
+      const what = tab && typeof from === 'string' && typeof href === 'string' ? this.borderFor(tab, from, href) : 'stay';
+      e.returnValue = what;
+      if (what === 'flip') setImmediate(() => this.flip(tab!, href as string));
+      if (what === 'new-tab') setImmediate(() => this.create(href as string));
+    });
+  }
 
   get active(): Tab | undefined {
     return this.tabs.find((t) => t.id === this.activeId);
@@ -74,22 +103,30 @@ export class TabManager {
     return this.tabs.find((t) => t.view.webContents === wc);
   }
 
-  create(url: string = startPageUrl(this.legacy), opts: { partition?: string; webContents?: WebContents; linkedTo?: number; background?: boolean } = {}): Tab {
-    const partition = opts.partition ?? `tab-${crypto.randomUUID()}`;
-    const ses = session.fromPartition(partition);
-    setupSession(ses, () => (this.win.isDestroyed() ? null : this.win), () => this.changed());
+  /** A new in-memory partition, hardened and counted. */
+  private usePartition(partition: string = `tab-${crypto.randomUUID()}`): string {
+    setupSession(session.fromPartition(partition), () => (this.win.isDestroyed() ? null : this.win), () => this.changed());
     this.partitionUsers.set(partition, (this.partitionUsers.get(partition) ?? 0) + 1);
+    return partition;
+  }
 
-    const view = opts.webContents
-      ? new WebContentsView({ webContents: opts.webContents })
-      : new WebContentsView({ webPreferences: tabPreferences(partition) });
+  private makeView(partition: string, webContents?: WebContents): WebContentsView {
+    const view = webContents ? new WebContentsView({ webContents }) : new WebContentsView({ webPreferences: tabPreferences(partition) });
     view.setBorderRadius(this.legacy ? 0 : 10);
     view.setBackgroundColor('#ffffff');
+    return view;
+  }
+
+  create(url: string = startPageUrl(this.legacy), opts: { partition?: string; webContents?: WebContents; linkedTo?: number; background?: boolean } = {}): Tab {
+    const partition = this.usePartition(opts.partition);
+    const view = this.makeView(partition, opts.webContents);
 
     const tab: Tab = {
       id: this.nextId++,
       view,
       partition,
+      legs: [{ view, partition }],
+      index: 0,
       linkedTo: opts.linkedTo ?? null,
       title: 'New Tab',
       url,
@@ -101,7 +138,7 @@ export class TabManager {
     if (opts.linkedTo != null || opts.background) this.tabs.splice(parentIndex + 1, 0, tab);
     else this.tabs.push(tab);
 
-    this.wire(tab);
+    this.wire(tab, view, partition);
     if (!opts.webContents) view.webContents.loadURL(url).catch(() => {});
     // A blank start page leaves keyboard focus in the address bar. Attaching a
     // loading view can steal native focus, so hand it back once the page is up.
@@ -115,25 +152,32 @@ export class TabManager {
     return tab;
   }
 
-  private wire(tab: Tab): void {
-    const wc = tab.view.webContents;
+  private wire(tab: Tab, view: WebContentsView, partition: string): void {
+    const wc = view.webContents;
+    // A tab can hold hidden views (memories it flipped away from); only the one
+    // showing updates the tab.
+    const showing = () => tab.view === view;
     wc.setWebRTCIPHandlingPolicy('disable_non_proxied_udp');
     matchSignInIdentity(wc);
 
     wc.on('page-title-updated', (_e, title) => {
+      if (!showing()) return;
       tab.title = title;
       this.changed();
     });
     wc.on('did-start-loading', () => {
+      if (!showing()) return;
       tab.loading = true;
       this.changed();
     });
     wc.on('did-stop-loading', () => {
+      if (!showing()) return;
       tab.loading = false;
       if (!wc.getTitle() || isStartPage(wc.getURL())) tab.title = isStartPage(wc.getURL()) ? 'New Tab' : tab.url;
       this.changed();
     });
     const onNavigate = (url: string) => {
+      if (!showing()) return;
       if (url.startsWith(ERROR_PAGE)) {
         tab.url = new URL(url).searchParams.get('u') ?? tab.url;
       } else {
@@ -146,12 +190,15 @@ export class TabManager {
       if (details.isMainFrame && !details.isSameDocument) forgetBlockedCount(wc.id);
     });
     wc.on('did-navigate', (_e, url) => {
+      if (!showing()) return;
+      this.pruneForward(tab);
       tab.hasLoginForm = false;
       onNavigate(url);
       this.onNavigated?.(tab);
     });
     wc.on('did-navigate-in-page', (_e, url, isMainFrame) => {
-      if (!isMainFrame) return;
+      if (!isMainFrame || !showing()) return;
+      this.pruneForward(tab);
       onNavigate(url);
       this.onNavigated?.(tab);
     });
@@ -162,6 +209,7 @@ export class TabManager {
       wc.loadURL(`${ERROR_PAGE}?${q}`).catch(() => {});
     });
     wc.on('render-process-gone', () => {
+      if (!showing()) return;
       tab.title = 'Tab crashed — reload to retry';
       tab.loading = false;
       this.changed();
@@ -173,11 +221,11 @@ export class TabManager {
         // memory and keep window.opener, so it becomes a linked tab.
         return {
           action: 'allow',
-          overrideBrowserWindowOptions: { webPreferences: tabPreferences(tab.partition) },
+          overrideBrowserWindowOptions: { webPreferences: tabPreferences(partition) },
           createWindow: (options) => {
             // Electron passes the popup's already-created WebContents in `options` (untyped).
             const { webContents } = options as { webContents?: WebContents };
-            const child = this.create(undefined, { webContents, partition: tab.partition, linkedTo: tab.id });
+            const child = this.create(undefined, { webContents, partition, linkedTo: tab.id });
             return child.view.webContents;
           },
         };
@@ -203,14 +251,110 @@ export class TabManager {
       }
       if (items.length && items[items.length - 1].type !== 'separator') items.push({ type: 'separator' });
       items.push(
-        { label: 'Back', enabled: wc.navigationHistory.canGoBack(), click: () => wc.navigationHistory.goBack() },
-        { label: 'Forward', enabled: wc.navigationHistory.canGoForward(), click: () => wc.navigationHistory.goForward() },
+        { label: 'Back', enabled: this.canGoBack(tab), click: () => this.goBack(tab) },
+        { label: 'Forward', enabled: this.canGoForward(tab), click: () => this.goForward(tab) },
         { label: 'Reload', click: () => wc.reload() },
         { type: 'separator' },
         { label: 'Inspect Element', click: () => wc.inspectElement(p.x, p.y) },
       );
       Menu.buildFromTemplate(items).popup();
     });
+  }
+
+  // -------------------------------------------------------------------------
+  // Flipping: a link to another site loads in the same tab with fresh memory.
+  // The memory it left stays alive, hidden, so Back returns to it exactly.
+  // -------------------------------------------------------------------------
+
+  /** What a plain click on a link to `href` from the page at `from` should do. */
+  borderFor(tab: Tab, from: string, href: string): 'stay' | 'flip' | 'new-tab' {
+    if (!leavesSite(from, href) || isSignInFlow(href)) return 'stay';
+    // A memory shared with other tabs (a sign-in pop-up) can't be flipped away
+    // from in just one of them; open the link beside it instead.
+    const sharing = this.tabs.filter((t) => t.partition === tab.partition).length;
+    return sharing > 1 ? 'new-tab' : 'flip';
+  }
+
+  flip(tab: Tab, url: string): void {
+    if (!this.tabs.includes(tab)) return;
+    this.dropLegsAfter(tab, tab.index);
+    const leg = tab.legs[tab.index];
+    leg.lengthAtFlip = leg.view.webContents.navigationHistory.length();
+    const partition = this.usePartition();
+    const view = this.makeView(partition);
+    tab.legs.push({ view, partition });
+    this.wire(tab, view, partition);
+    this.showLeg(tab, tab.legs.length - 1);
+    tab.url = url;
+    tab.title = url;
+    view.webContents.loadURL(url).catch(() => {});
+    this.changed();
+  }
+
+  /** Forward to a later leg is possible only while its leg's history is as it was when the tab flipped. */
+  private legForwardValid(tab: Tab): boolean {
+    const leg = tab.legs[tab.index];
+    return tab.index < tab.legs.length - 1 && leg.lengthAtFlip === leg.view.webContents.navigationHistory.length();
+  }
+
+  /** After a new page in the showing leg, the legs after it can't be reached any more: wipe them. */
+  private pruneForward(tab: Tab): void {
+    if (tab.index < tab.legs.length - 1 && !this.legForwardValid(tab)) this.dropLegsAfter(tab, tab.index);
+  }
+
+  private dropLegsAfter(tab: Tab, i: number): void {
+    for (const leg of tab.legs.splice(i + 1)) this.closeLeg(leg);
+  }
+
+  private closeLeg(leg: Leg): void {
+    const wcId = leg.view.webContents.id;
+    if (!leg.view.webContents.isDestroyed()) leg.view.webContents.close();
+    forgetBlockedCount(wcId);
+    this.release(leg.partition);
+  }
+
+  private showLeg(tab: Tab, i: number): void {
+    const prev = tab.view;
+    const leg = tab.legs[i];
+    tab.index = i;
+    tab.view = leg.view;
+    tab.partition = leg.partition;
+    const wc = leg.view.webContents;
+    const url = wc.getURL();
+    if (url) tab.url = url.startsWith(ERROR_PAGE) ? (new URL(url).searchParams.get('u') ?? url) : url;
+    tab.title = wc.getTitle() || tab.url;
+    tab.loading = wc.isLoading();
+    tab.hasLoginForm = false;
+    if (this.activeId === tab.id && prev !== leg.view) {
+      this.win.contentView.removeChildView(prev);
+      this.win.contentView.addChildView(leg.view);
+      leg.view.setBounds(this.bounds());
+      leg.view.setVisible(!this.overlay);
+      if (!this.overlay) wc.focus();
+    }
+    this.changed();
+  }
+
+  canGoBack(tab: Tab): boolean {
+    const wc = tab.view.webContents;
+    return !wc.isDestroyed() && (wc.navigationHistory.canGoBack() || tab.index > 0);
+  }
+
+  canGoForward(tab: Tab): boolean {
+    const wc = tab.view.webContents;
+    return !wc.isDestroyed() && (wc.navigationHistory.canGoForward() || this.legForwardValid(tab));
+  }
+
+  goBack(tab: Tab): void {
+    const nav = tab.view.webContents.navigationHistory;
+    if (nav.canGoBack()) nav.goBack();
+    else if (tab.index > 0) this.showLeg(tab, tab.index - 1);
+  }
+
+  goForward(tab: Tab): void {
+    const nav = tab.view.webContents.navigationHistory;
+    if (nav.canGoForward()) nav.goForward();
+    else if (this.legForwardValid(tab)) this.showLeg(tab, tab.index + 1);
   }
 
   select(id: number, focusPage = true): void {
@@ -247,10 +391,7 @@ export class TabManager {
       const neighbour = this.tabs[i] ?? this.tabs[i - 1];
       if (neighbour) this.select(neighbour.id);
     }
-    const wcId = tab.view.webContents.id;
-    tab.view.webContents.close();
-    forgetBlockedCount(wcId);
-    this.release(tab.partition);
+    for (const leg of tab.legs) this.closeLeg(leg);
     if (!this.tabs.length) this.create();
     this.changed();
   }
@@ -289,7 +430,7 @@ export class TabManager {
   setLegacy(on: boolean): void {
     this.legacy = on;
     for (const t of this.tabs) {
-      t.view.setBorderRadius(on ? 0 : 10);
+      for (const leg of t.legs) leg.view.setBorderRadius(on ? 0 : 10);
       const wc = t.view.webContents;
       if (!wc.isDestroyed() && isStartPage(wc.getURL())) wc.loadURL(startPageUrl(on)).catch(() => {});
     }
@@ -315,8 +456,8 @@ export class TabManager {
         host,
         loading: t.loading,
         secure: t.url.startsWith('https:'),
-        canGoBack: !wc.isDestroyed() && wc.navigationHistory.canGoBack(),
-        canGoForward: !wc.isDestroyed() && wc.navigationHistory.canGoForward(),
+        canGoBack: this.canGoBack(t),
+        canGoForward: this.canGoForward(t),
         blocked: wc.isDestroyed() ? 0 : blockedCount(wc.id),
         linkedTo: t.linkedTo,
       };

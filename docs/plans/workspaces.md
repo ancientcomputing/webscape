@@ -181,3 +181,32 @@ The smoke test's check that "each tab gets its own session" changes to
 6. The border going out, including the flip.
 7. Add to Workspace and admitted-site cleanup.
 8. Tests, docs, dogfood, then 0.3.
+
+## Prototype: flipping with Back (1 Dec 2026)
+
+Built first, as risk 4 asked, and it holds up. Each tab now holds a list of
+"legs", one per memory it has flipped through (`TabManager` in `tabs.ts`).
+
+- A plain left-click on a link that leaves the site flips the tab: a new view
+  with fresh memory loads the link, and the old view stays alive, hidden.
+  Today every tab is a workspace of one, so this applies to all tabs now; a
+  tab whose memory is shared with a pop-up opens the link in a new tab
+  instead.
+- Back at the start of a leg's history shows the previous leg (the same page,
+  not a reload); Forward goes the other way. The buttons, the menu (⌘[ ⌘])
+  and the page's right-click menu all go through `TabManager.goBack/goForward`.
+  There is no swipe-gesture handling to keep in step.
+- Visiting a new page after coming Back drops the later legs and wipes their
+  memory, as a browser drops Forward history.
+- The preload decides in the bubble phase, after the page's own handlers, so a
+  click the page handled itself is left alone. Modified clicks and `_blank`
+  links aren't touched (they open new tabs).
+- **Found while building:** "Sign in with Google" can be a plain link to
+  `accounts.google.com` or an OAuth request. Flipping those would break sign-in
+  (the site checks a cookie it set before you left), so links to sign-in hosts
+  and OAuth authorization URLs (`client_id` with `redirect_uri` or
+  `response_type`) stay (`isSignInFlow` in `links.ts`).
+- Tested by `scripts/flip-test.cjs` (in CI), and live: Google result →
+  Wikipedia flips to a memory with no Google cookies and no referrer; Back
+  returns to the Google page in its original memory; Forward returns.
+- Tried by hand in the dev build (Google results, Back, Gmail links): no problems.

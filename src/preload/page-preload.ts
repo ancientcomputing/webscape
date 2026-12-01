@@ -3,7 +3,9 @@
 //   1. tells the browser whether the page shows a password field,
 //   2. reports a login when a form with a password is submitted (so the user can save it),
 //   3. fills a saved login when the user asks for it from the sidebar,
-//   4. sends no referrer when a link leads to another site.
+//   4. sends no referrer when a link leads to another site,
+//   5. lets the browser decide where a plain click on such a link opens (the
+//      tab may flip to a fresh memory instead of carrying this one along).
 // Passwords are never filled automatically: only on an explicit click.
 import { ipcRenderer } from 'electron';
 
@@ -118,4 +120,17 @@ if (window.top === window) {
   };
   document.addEventListener('click', noReferrer, true);
   document.addEventListener('auxclick', noReferrer, true);
+
+  // 5. Memory border on plain link clicks ------------------------------------
+  // Runs after the page's own handlers (bubble phase on window): if the page
+  // handled the click itself, it's left alone. Modified clicks and target=_blank
+  // links open new tabs, which the browser handles elsewhere.
+  window.addEventListener('click', (e) => {
+    if (e.defaultPrevented || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+    const a = e.target instanceof Element ? e.target.closest('a[href], area[href]') : null;
+    if (!(a instanceof HTMLAnchorElement || a instanceof HTMLAreaElement)) return;
+    if (a.hasAttribute('download') || (a.target && a.target !== '_self' && a.target !== '_top')) return;
+    if (!/^https?:/i.test(a.href)) return;
+    if (ipcRenderer.sendSync('page:border', location.href, a.href) !== 'stay') e.preventDefault();
+  });
 }

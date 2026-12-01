@@ -129,3 +129,19 @@ export function leavesSite(from: string, href: string): boolean {
   if (isGoogleGoto(href)) return true;
   return !sameSite(from, unwrapRedirect(href));
 }
+
+/** Hosts that only sign people in. Links to them stay in the tab's memory. */
+const SIGN_IN_HOSTS = new Set(['accounts.google.com', 'appleid.apple.com', 'login.microsoftonline.com', 'login.live.com']);
+
+/**
+ * Is this link the start of a sign-in ("Sign in with Google" as a plain link,
+ * or any OAuth authorization request)? Those must stay in the tab's memory:
+ * the site checks, when you come back, a cookie it set before you left.
+ */
+export function isSignInFlow(raw: string): boolean {
+  const u = parse(raw);
+  if (!u) return false;
+  if (SIGN_IN_HOSTS.has(u.hostname)) return true;
+  const p = u.searchParams;
+  return p.has('client_id') && (p.has('redirect_uri') || p.has('response_type'));
+}

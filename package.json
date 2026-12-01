@@ -18,6 +18,7 @@
     "eval:ranking": "npm run build:ai && node scripts/eval-ranking.mjs",
     "test:reader": "npm run build && electron scripts/reader-test.cjs",
     "test:links": "npm run build && electron scripts/links-test.cjs",
+    "test:flip": "npm run build && electron scripts/flip-test.cjs",
     "release:mac": "scripts/release-mac.sh"
   },
   "build": {
