@@ -188,6 +188,10 @@ body.light #theme-toggle .i-sun { display: none; }
 .ws-count { display: none; }
 .tab.ws-folded .ws-count { display: inline; }
 .ws-toggle:hover { background: var(--wash); color: var(--text); }
+.ws-admitted {
+  flex: none; padding: 1px 5px; border-radius: 4px; font-size: 10px; font-weight: 600;
+  color: var(--muted); background: var(--wash);
+}
 .ws-name { flex: none; max-width: 45%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; color: var(--text); }
 .ws-name + .tab-title { color: var(--muted); }
 .ws-rename {

@@ -203,6 +203,7 @@ body.legacy .ws-toggle:hover { background: #fff; color: var(--ink); }
 body.legacy .ws-toggle svg, body.legacy .ws-count { display: none !important; }
 body.legacy .ws-box { display: block; margin-top: -1px; }
 body.legacy .tab.active .ws-toggle { border-color: #fff; }
+body.legacy .ws-admitted { background: none; border-radius: 0; padding: 0 2px; font: 10px Arial, sans-serif; color: inherit; box-shadow: inset 0 0 0 1px currentColor; }
 body.legacy .ws-name { color: inherit; font-weight: bold; }
 body.legacy .ws-name + .tab-title { color: inherit; opacity: .75; }
 body.legacy .ws-rename { height: 18px; border: 0; border-radius: 0; box-shadow: var(--sunken); background: #fff; color: var(--ink); padding: 0 3px; }

@@ -19,8 +19,9 @@ work on it and what isn't obvious from the code.
   by default, yet it feels like a normal browser. Check new features against
   them. It is a private browser, not an anonymity tool (not "Signal for the
   web"): IP hiding and legal demands are out of scope.
-- **Workspaces (0.3) are in progress** on `main`, following
-  `docs/plans/workspaces.md` ("Order of work" marks what's done). They replace
+- **Workspaces (0.3) are built** on `main` (`docs/plans/workspaces.md`, every
+  step marked done) and **being dogfooded** by the user with
+  `docs/plans/dogfood-0.3.md`; fix what that turns up before a release. They replace
   the old "shared tab memory" idea; see [ROADMAP.md](ROADMAP.md). All open questions were settled with
   the user on 1 Dec 2026; its "Decided" list records their calls, and items
   marked "dogfood" should be tried in the real app before being finalised. The
@@ -109,10 +110,17 @@ Actions PRs; merge them when CI is green.
   `did-redirect-navigation`): it aborts the navigation or crashes Electron
   (SIGTRAP). Change it only in `did-start-navigation`; a sign-in page reached
   by redirect is reloaded once after `did-navigate`.
-- **Tab memory:** every tab has its own in-memory partition (`tab-<uuid>`, no
-  `persist:`). Pop-ups opened by a page share their opener's partition (needed
-  for OAuth). A partition is cleared when its last tab closes. So Google asks
-  for 2FA on every sign-in, and a sign-in lasts only in that tab.
+- **Workspace memory:** each workspace is one in-memory partition (`tab-<uuid>`,
+  no `persist:`), owned by `TabManager` in `tabs.ts`. Pop-ups share their
+  opener's (needed for OAuth). A partition is cleared when its last page
+  closes. A workspace's sites are its first page's plus typed addresses, never
+  pages it passes through (sign-in pages, redirects), or it would "own" them.
+  A tab that flips keeps its old view hidden for Back (`legs`).
+- **Pages steal focus when they commit a navigation** (Electron moves keyboard
+  focus to the page), even from a field being typed in. `onPageCommit` in main
+  hands it back; sidebar fields wait ~150 ms before treating a blur as leaving.
+- **Test clicks must not await the navigation:** `executeJavaScript('el.click()')`
+  can reject with "Render frame was disposed" on fast CI. Wrap in `setTimeout`.
 - **Single instance:** the dev copy and the packaged app share the same
   user-data folder, so whichever starts second just quits. Quit one first.
 - **About box icon (macOS):** `setAboutPanelOptions({iconPath})` is ignored on

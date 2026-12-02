@@ -216,8 +216,23 @@ The smoke test's check that "each tab gets its own session" changes to
    links within the search site (Images, the next page); Google `/goto` links
    always leave; sign-in links always stay. Covered by the workspaces test;
    live, a Google result still flips with no referrer, and Back/Forward work.
-7. Add to Workspace and admitted-site cleanup.
-8. Tests, docs, dogfood, then 0.3.
+7. Add to Workspace and admitted-site cleanup. **Done:** tab right-click →
+   Add to Workspace → choose reloads the page inside that workspace and closes
+   the original (`TabManager.addToWorkspace`). Its site is admitted: covered
+   by the border, marked "added" in the sidebar, and its page origins are
+   recorded. When no tab in the workspace shows that site any more (checked
+   when a tab closes, not on navigation, so a sign-in hop doesn't trigger it),
+   its data is removed with `session.clearData({ origins,
+   originMatchingMode: 'third-parties-included' })` plus its cookies by
+   domain; the workspace's own data stays. Covered by the workspaces test
+   (cookies and localStorage). Not tried by hand: the right-click menu itself.
+8. Tests, docs, dogfood, then 0.3. **Done except dogfooding:** bookmark
+   right-click (Open in New Workspace / Open in New Tab in This Workspace /
+   Open Here) added; README rewritten around workspaces ("Workspaces"
+   section, shortcuts, CI); permission prompts now say a grant lasts while the
+   tab and any others sharing its memory are open. Dogfood checklist:
+   [dogfood-0.3.md](dogfood-0.3.md). Not in 0.3: offering Add to Workspace
+   automatically on "Continue with Google".
 
 ## Prototype: flipping with Back (1 Dec 2026)
 

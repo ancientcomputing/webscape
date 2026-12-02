@@ -8,7 +8,7 @@ const PAGE_PRELOAD = path.join(__dirname, '../preload/page-preload.js');
 
 /** Permissions granted silently. Everything else is denied or asked for. */
 const ALWAYS_ALLOW = new Set(['fullscreen', 'clipboard-sanitized-write', 'pointerLock']);
-/** Permissions the user is asked about. A yes lasts only as long as the tab's memory. */
+/** Permissions the user is asked about. A yes lasts only as long as the workspace's memory. */
 const ASK = new Map<string, string>([
   ['media', 'use your camera and/or microphone'],
   ['geolocation', 'know your location'],
@@ -140,11 +140,11 @@ export function setupSession(ses: Session, getWindow: () => BaseWindow | null, o
     const win = getWindow();
     const opts = {
       type: 'question' as const,
-      buttons: ['Block', 'Allow for this tab'],
+      buttons: ['Block', 'Allow'],
       defaultId: 0,
       cancelId: 0,
       message: `${new URL(origin).host} wants to ${what}.`,
-      detail: 'If you allow it, the permission is forgotten when you close this tab.',
+      detail: 'If you allow it, the permission is forgotten when this tab and any others sharing its memory are closed.',
     };
     (win ? dialog.showMessageBox(win, opts) : dialog.showMessageBox(opts)).then(({ response }) => {
       const ok = response === 1;

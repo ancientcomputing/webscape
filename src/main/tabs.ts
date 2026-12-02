@@ -33,6 +33,9 @@ export interface Workspace {
   readonly sites: Set<string>;
   /** Pages (leg views) that use it. */
   users: number;
+  /** Sites brought in with Add to Workspace, and the page origins they used here.
+   *  When no tab in the workspace shows such a site any more, its data is removed. */
+  readonly admitted: Map<string, { origins: Set<string> }>;
   /** Order in which its tabs were last shown (higher is more recent; for choosing between workspaces on the same site). */
   lastUsed: number;
 }
@@ -130,7 +133,7 @@ export class TabManager {
   private useWorkspace(partition?: string): Workspace {
     let ws = partition ? this.workspaces.get(partition) : undefined;
     if (!ws) {
-      ws = { id: this.nextWorkspaceId++, partition: partition ?? `tab-${crypto.randomUUID()}`, name: null, sites: new Set(), users: 0, lastUsed: ++this.useCount };
+      ws = { id: this.nextWorkspaceId++, partition: partition ?? `tab-${crypto.randomUUID()}`, name: null, sites: new Set(), admitted: new Map(), users: 0, lastUsed: ++this.useCount };
       this.workspaces.set(ws.partition, ws);
       setupSession(session.fromPartition(ws.partition), () => (this.win.isDestroyed() ? null : this.win), () => this.changed());
     }
@@ -179,6 +182,67 @@ export class TabManager {
     const site = siteOf(url);
     if (site) tab.workspace.sites.add(site);
     tab.view.webContents.loadURL(url).catch(() => {});
+  }
+
+  /**
+   * Add to Workspace: reload this tab's page inside another workspace (a tab
+   * can't change its memory once a page has loaded), then close the original.
+   * The page's site is admitted there until no tab in that workspace shows it.
+   */
+  addToWorkspace(tabId: number, workspaceId: number): Tab | undefined {
+    const tab = this.tabs.find((t) => t.id === tabId);
+    const ws = this.workspaceById(workspaceId);
+    if (!tab || !ws || tab.workspace === ws) return undefined;
+    const url = tab.url;
+    const site = siteOf(url);
+    if (site && !ws.sites.has(site)) {
+      ws.sites.add(site);
+      ws.admitted.set(site, { origins: new Set([new URL(url).origin]) });
+    }
+    const moved = this.create(url, { partition: ws.partition });
+    this.close(tab.id);
+    this.select(moved.id);
+    return moved;
+  }
+
+  /** Is this tab showing a site that was brought into its workspace? */
+  isAdmitted(tab: Tab): boolean {
+    const site = siteOf(tab.url);
+    return !!site && tab.workspace.admitted.has(site);
+  }
+
+  /** Workspaces in sidebar order, for the Add to Workspace menu. */
+  listWorkspaces(): { id: number; label: string }[] {
+    const seen = new Map<number, string>();
+    for (const t of this.tabs) {
+      const ws = t.workspace;
+      if (!seen.has(ws.id)) seen.set(ws.id, ws.name ?? ([...ws.sites][0] || t.title));
+    }
+    return [...seen].map(([id, label]) => ({ id, label }));
+  }
+
+  /** Remove admitted sites that no tab in the workspace shows any more, with their data. */
+  private async pruneAdmitted(ws: Workspace): Promise<void> {
+    if (!ws.admitted.size || !this.workspaces.has(ws.partition)) return;
+    const showing = new Set(this.tabs.filter((t) => t.workspace === ws).map((t) => siteOf(t.url)));
+    const ses = session.fromPartition(ws.partition);
+    for (const [site, { origins }] of [...ws.admitted]) {
+      if (showing.has(site)) continue;
+      ws.admitted.delete(site);
+      ws.sites.delete(site);
+      try {
+        // Everything those pages stored, including what their embedded third parties stored there...
+        if (origins.size) await ses.clearData({ origins: [...origins], originMatchingMode: 'third-parties-included' });
+        // ...and every cookie on the site's domains.
+        for (const c of await ses.cookies.get({})) {
+          const d = (c.domain ?? '').replace(/^\./, '');
+          if (d === site || d.endsWith(`.${site}`)) await ses.cookies.remove(`http${c.secure ? 's' : ''}://${d}${c.path ?? '/'}`, c.name);
+        }
+      } catch (err) {
+        console.warn('[webscape] could not remove an admitted site:', err);
+      }
+    }
+    this.changed();
   }
 
   /** The live workspace using this partition, if any. */
@@ -280,6 +344,7 @@ export class TabManager {
       const ws = this.workspaces.get(partition);
       const site = siteOf(url);
       if (ws && site && ws.sites.size === 0) ws.sites.add(site);
+      if (ws && site) ws.admitted.get(site)?.origins.add(new URL(url).origin);
       if (!showing()) return;
       this.onPageCommit?.();
       this.pruneForward(tab);
@@ -501,7 +566,9 @@ export class TabManager {
       const neighbour = this.tabs[i] ?? this.tabs[i - 1];
       if (neighbour) this.select(neighbour.id);
     }
+    const workspaces = new Set(tab.legs.map((l) => l.workspace));
     for (const leg of tab.legs) this.closeLeg(leg);
+    for (const ws of workspaces) void this.pruneAdmitted(ws);
     if (!this.tabs.length) this.create();
     this.changed();
   }
@@ -574,6 +641,7 @@ export class TabManager {
         linkedTo: t.linkedTo,
         workspaceId: t.workspace.id,
         workspaceName: t.workspace.name,
+        admitted: this.isAdmitted(t),
       };
     });
   }

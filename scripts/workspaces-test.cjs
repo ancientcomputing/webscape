@@ -14,6 +14,7 @@
 //     recently used first), except search results
 //   - the border going out: links stay within the page's site and the
 //     workspace's sites; search results and /goto links always leave
+//   - Add to Workspace, and removing the added site's data when its tab closes
 const { app, BaseWindow, session } = require('electron');
 const fs = require('node:fs');
 const http = require('node:http');
@@ -43,7 +44,8 @@ app.whenReady().then(async () => {
     const server = http.createServer((req, res) => {
       res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'set-cookie': 'seen=1; Path=/' });
       res.end(`<!doctype html><title>${req.url}</title><a id="cross" href="http://127.0.0.1:${P}/other">other</a>
-        <a id="blank" target="_blank" href="http://localhost:${P}/joined">joined</a>`);
+        <a id="blank" target="_blank" href="http://localhost:${P}/joined">joined</a>
+        ${req.url === '/peek' ? '' : '<script>localStorage.setItem("k", location.pathname)</script>'}`);
     });
     await new Promise((r) => server.listen(0, '127.0.0.1', r));
     P = server.address().port;
@@ -180,6 +182,34 @@ app.whenReady().then(async () => {
     assert.equal(border(`${L}/t2`, 'https://accounts.google.com/signin'), 'stay', 'sign-in links stay');
     assert.equal(border('https://idp.invalid/login', 'https://idp.invalid/forgot'), 'stay', "links within the page's own site stay");
     console.log('border rules: ok');
+
+    // Add to Workspace: the page reloads inside the other workspace; its site is
+    // admitted until its last tab there closes, then its data is removed.
+    const hostTab = tabs.create(`${L}/host`);
+    await loaded(hostTab, '/host');
+    const H = hostTab.workspace;
+    const guest = tabs.create(`${I}/guest`);
+    await loaded(guest, '/guest');
+    const moved = tabs.addToWorkspace(guest.id, H.id);
+    assert.ok(!tabs.tabs.includes(guest), 'the original tab is closed');
+    assert.equal(moved.workspace, H, 'reloaded inside the chosen workspace');
+    await loaded(moved, '/guest');
+    assert.ok(H.sites.has('127.0.0.1') && H.admitted.has('127.0.0.1'), 'site admitted');
+    assert.equal(tabs.state().find((x) => x.id === moved.id).admitted, true, 'marked as added in the UI');
+    const hSes = session.fromPartition(H.partition);
+    const domains = async () => (await hSes.cookies.get({})).map((c) => c.domain).sort();
+    assert.deepEqual(await domains(), ['127.0.0.1', 'localhost'], 'both sites have cookies in the workspace');
+    assert.equal(await moved.view.webContents.executeJavaScript('localStorage.getItem("k")'), '/guest');
+    tabs.close(moved.id);
+    await until(() => !H.admitted.size, 'admission ends');
+    await new Promise((r) => setTimeout(r, 300));
+    assert.deepEqual(await domains(), ['localhost'], "the added site's cookies are gone; the workspace's own stay");
+    assert.ok(!H.sites.has('127.0.0.1'), 'site no longer covered');
+    const peek = tabs.create(`${I}/peek`, { partition: H.partition, background: true });
+    await loaded(peek, '/peek');
+    assert.equal(await peek.view.webContents.executeJavaScript('localStorage.getItem("k")'), null, "the added site's storage is gone");
+    assert.equal(await hostTab.view.webContents.executeJavaScript('localStorage.getItem("k")'), '/host', "the workspace's own storage stays");
+    console.log('add to workspace, then removal on close: ok');
 
     console.log('WORKSPACES TEST PASSED');
     app.exit(0);

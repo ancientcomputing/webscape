@@ -6,13 +6,13 @@
 
 <p align="center"><a href="https://github.com/ancientcomputing/webscape/actions/workflows/ci.yml"><img src="https://github.com/ancientcomputing/webscape/actions/workflows/ci.yml/badge.svg" alt="CI status"></a></p>
 
-A private-by-default web browser built on Chromium. Every tab has its own memory, nothing about your browsing is written to disk except what you choose to keep, tabs are vertical, and passwords and bookmarks are built in. There are no extensions.
+A private-by-default web browser built on Chromium. Tabs live in workspaces, each with its own memory, so a sign-in stays with the site you used it on. Nothing about your browsing is written to disk except what you choose to keep, tabs are vertical, and passwords and bookmarks are built in. There are no extensions.
 
 > Status: early prototype (v0.1). It works as a daily browser for basic use, but it hasn't had a security audit. See [Limitations](#limitations).
 
 ## Goals
 
-1. **Private by default.** Every tab starts with empty memory, and nothing about your browsing is written to disk unless you chose to keep it. This isn't a mode you switch on, and it's stricter than incognito: tabs don't share memory with each other.
+1. **Private by default.** Every tab starts with empty memory, and nothing about your browsing is written to disk unless you chose to keep it. This isn't a mode you switch on, and it's stricter than incognito: unrelated sites don't share memory with each other.
 2. **Feels like a normal browser.** The privacy shouldn't feel like friction. Signing in, moving between a site's pages and coming back to the sites you use should work the way they do in any browser.
 
 ### Principles
@@ -20,7 +20,7 @@ A private-by-default web browser built on Chromium. Every tab has its own memory
 These decide what gets built and how:
 
 1. **Privacy is the floor, normal is the target.** When the two goals conflict, Webscape Wanderer makes up the difference with something built in, like the password vault. It never quietly loosens the default.
-2. **Forgetting is automatic; keeping is a choice.** Anything you didn't deliberately keep disappears when its tab closes. What you keep, such as passwords and bookmarks, is encrypted, visible in one place and easy to wipe.
+2. **Forgetting is automatic; keeping is a choice.** Anything you didn't deliberately keep disappears when the last tab of its workspace closes. What you keep, such as passwords and bookmarks, is encrypted, visible in one place and easy to wipe.
 3. **Your identity stays where you used it.** A sign-in works across that site's own pages and doesn't follow you to other sites. When you leave, nothing goes with you: no cookies, no referrer, no tracking tags.
 4. **Built in, not bolted on.** No extensions, and no network requests that the page you're viewing didn't make. Features that need your data, like Answers, run on your device.
 5. **Say plainly what isn't protected.** It doesn't hide your IP address or stop fingerprinting, and doesn't claim to. Webscape Wanderer is a private browser, not an anonymity tool: it stops sites and trackers from following you, but it can't hide you from your network or from legal demands on the services you use. For that, use [Tor Browser](https://www.torproject.org/). See [Limitations](#limitations).
@@ -29,11 +29,11 @@ These decide what gets built and how:
 
 | | |
 |---|---|
-| **Each tab has its own memory** | Every tab gets its own in-memory Chromium partition: its own cookies, localStorage, IndexedDB, cache and service workers. Tab A can't see that you're signed in on tab B, and trackers can't link the two. When you close a tab, its memory is wiped. |
-| **Nothing is written to disk** | Tab partitions never get a `persist:` prefix, so Chromium keeps them in RAM only. When you quit, everything is gone. There's no history, no cookie jar and no session restore. The only things kept are passwords and bookmarks you choose to save, both encrypted. |
-| **Vertical tabs** | Tabs are listed in a sidebar. Popups such as "Sign in with…" open as linked tabs, indented under the tab that opened them. |
+| **Workspaces: memory with borders** | Tabs that share memory form a workspace: one in-memory Chromium partition with its own cookies, localStorage, IndexedDB, cache and service workers. Inside a workspace it's a normal browser: sign in to Gmail, and Docs opened with ⌘T is signed in too. A link to another site leaves with fresh memory, so your sign-in doesn't follow you. Every tab starts as a workspace of one, and when a workspace's last tab closes, its memory is wiped. See [Workspaces](#workspaces). |
+| **Nothing is written to disk** | Workspace partitions never get a `persist:` prefix, so Chromium keeps them in RAM only. When you quit, everything is gone. There's no history, no cookie jar and no session restore. The only things kept are passwords and bookmarks you choose to save, both encrypted. |
+| **Vertical tabs** | Tabs are listed in a sidebar. A workspace's tabs are drawn as a tree under its first tab, and can be folded away. Pop-ups such as "Sign in with…" join the workspace that opened them. |
 | **Built-in password vault** | Saves and fills logins natively, with no extension involved. The vault is encrypted with the OS keychain and unlocked with Touch ID on Macs that have it. It fills only when you click, never automatically, and only on the site the login was saved for. It includes a password generator. |
-| **Encrypted bookmarks** | Pages you bookmark are encrypted with the OS keychain, cleaned of tracking parameters, and opened in a fresh private tab. No history, visit counts or favicons are ever stored. |
+| **Encrypted bookmarks** | Pages you bookmark are encrypted with the OS keychain, cleaned of tracking parameters, and opened in a fresh workspace. No history, visit counts or favicons are ever stored. |
 | **Clean links** | When you follow a link to another site, nothing about where you came from goes with you. Redirect wrappers such as `google.com/url` are skipped, tracking tags (`utm_*`, `gclid`, `fbclid`…) are removed, no referrer is sent, and click beacons are blocked. See [Link cleaning](#link-cleaning). |
 | **Tracker blocking in the network layer** | Requests to ads and trackers are cancelled before they leave the browser, using Ghostery's filter engine and its prebuilt ads-and-tracking lists. |
 | **No extensions** | Extensions are a major source of browser data leaks. Everything an extension would do here is built in. |
@@ -50,7 +50,7 @@ Bookmarks are treated like passwords: things you deliberately chose to keep, sto
 - **Favorites** appear in the sidebar under your tabs, and as buttons on the Personal toolbar in Legacy mode.
 - **⇧⌘B** opens the Bookmarks page to search, edit, organise into folders and delete. The **Bookmarks** menu lists them too.
 - **The address box suggests matching bookmarks** as you type, from the list on your machine only, with no network lookup.
-- **Opening a bookmark starts a fresh private tab** with its own empty memory. You won't be signed in, but the password vault offers to fill your login.
+- **Opening a bookmark starts a fresh workspace** with its own empty memory. You won't be signed in, but the password vault offers to fill your login. Right-click a bookmark to open it here instead (like typing its address), or as a new tab in the current workspace.
 - **Tracking parameters are removed when you save** (`utm_*`, `fbclid`, `gclid`, `msclkid` and others), so saved links don't carry marketing tags.
 - **Stored encrypted** in `bookmarks.bin` with the OS keychain. They unlock automatically at launch; turn on **Require Touch ID** on the Bookmarks page to keep them locked until you unlock them, with an automatic re-lock after 10 idle minutes.
 - **Import and export** use the standard `bookmarks.html` format, whose header is still `NETSCAPE-Bookmark-file-1`. Any browser can read it. A browser's toolbar folder imports into Favorites, and nested folders are flattened (`Parent / Child`). Exported files are not encrypted.
@@ -119,26 +119,37 @@ Applies to page loads that go to a different site (a site is a registrable domai
 - Turns off the WebRTC local-IP leak (`disable_non_proxied_udp`).
 - Removes the `Electron/x` token from the user agent, so sites see standard Chrome. The one exception is Google's sign-in page (`accounts.google.com`), which refuses Chromium browsers that claim to be Chrome; there Webscape sends Electron's own user agent, which Google accepts.
 - Turns off the spell checker, which would download dictionaries from Google.
-- Asks before granting camera, microphone, location or screen sharing. A grant lasts only as long as the tab. Notifications and other permissions are denied.
+- Asks before granting camera, microphone, location or screen sharing. A grant lasts only as long as the workspace. Notifications and other permissions are denied.
 - Shows letter avatars instead of favicons, so the browser UI never makes requests outside a tab's memory.
 - Clears copied passwords from the clipboard after 30 seconds.
 - Runs every page sandboxed with context isolation. The password helper runs in an isolated world that the page's own scripts can't reach.
 
-## How tabs and memory work
+## Workspaces
 
 ```
-┌────────────── Window ──────────────┐
-│ Sidebar UI (local files only)      │
-│                                    │
-│  Tab 1 ── partition "tab-<uuid1>"  │  ← own cookies, storage, cache (RAM)
-│  Tab 2 ── partition "tab-<uuid2>"  │  ← fully separate
-│   └ popup ── shares "tab-<uuid2>"  │  ← sign-in popup keeps window.opener
-└────────────────────────────────────┘
+┌──────────────── Window ────────────────┐
+│ Sidebar UI (local files only)          │
+│                                        │
+│  Google ──── partition "tab-<uuid1>"   │  ← cookies, storage, cache (RAM)
+│   ├ Docs     shares "tab-<uuid1>"      │  ← ⌘T: a new tab in this workspace
+│   └ ChatGPT  shares "tab-<uuid1>"      │  ← added (Add to Workspace)
+│  nytimes ─── partition "tab-<uuid2>"   │  ← a workspace of one: fully separate
+└────────────────────────────────────────┘
 ```
 
-- **New tab, link opened in a new tab, middle-click:** gets a new, separate memory.
-- **Scripted popup** (`window.open` with window features, used by OAuth and payment flows): shares the memory of the tab that opened it, so the sign-in flow can finish.
-- **Close the last tab using a partition:** its storage, cache and HTTP auth are cleared right away.
+A workspace covers the site of its first page and any address you type into it. Memory only crosses from one site to another when **you** choose the destination (typing an address, Add to Workspace), never when a **page** does (a link).
+
+- **⌘T, New Tab** opens the address box first, labelled "New tab in google.com". The tab opens in the current workspace. Esc creates nothing.
+- **⌘N, New Workspace** does the same, but the tab gets fresh memory, even for a site another workspace already has.
+- **Typing an address** loads it in place, keeping the workspace's memory, as in any browser. Back works as usual.
+- **A link to another site** leaves the workspace with fresh memory, cleaned as described in [Link cleaning](#link-cleaning). In a workspace of one, the tab itself switches to the new memory, and Back switches back to the page you left, still signed in. In a bigger workspace, the link opens in a new tab.
+- **Search results always leave**, even to a site the workspace covers. Links within the search site (Images, the next page) stay.
+- **Sign-in links stay**, such as "Sign in with Google" or any OAuth request, so sign-in keeps working.
+- **A link opened in a new tab** (⌘-click, middle-click, or a link that opens a new tab) joins the workspace that already has that site, if there is one, so a docs.google.com link from elsewhere opens signed in. Search results never do.
+- **Pop-ups** (`window.open` with window features, used by OAuth and payment flows) join the workspace that opened them, so the sign-in flow can finish.
+- **Add to Workspace** (right-click a tab) reloads its page inside another workspace, for example to use "Continue with Google" on ChatGPT without signing in again. The tab is marked "added". When its last tab there closes, that site's cookies and storage are removed from the workspace, and the workspace's own sign-ins stay.
+- **Rename** a workspace from its tab's right-click menu or File → Rename Workspace…. Close Workspace closes all its tabs.
+- **When a workspace's last tab closes**, its storage, cache and HTTP auth are cleared right away.
 
 ## Passwords
 
@@ -152,7 +163,9 @@ The vault only saves and fills on `https://` origins, plus `http://localhost` fo
 
 | Shortcut | Action |
 |---|---|
-| ⌘T / ⌘W | New private tab / close tab |
+| ⌘T | New tab in this workspace (asks for the address first) |
+| ⌘N | New workspace (asks for the address first) |
+| ⌘W | Close tab |
 | ⌘L | Open the address box for typing |
 | ⌘R / ⇧⌘R | Reload / reload ignoring cache |
 | ⌘[ / ⌘] | Back / forward |
@@ -187,7 +200,7 @@ npm run dist       # packages a .dmg / AppImage / installer into release/ with e
 src/
   main/
     main.ts        app lifecycle, window, menu, IPC
-    tabs.ts        TabManager: one WebContentsView + one in-memory partition per tab
+    tabs.ts        TabManager: tabs, workspaces (one in-memory partition each), the link border and flipping
     privacy.ts     per-session hardening: blocker, link cleaning, headers, permissions, preload
     links.ts       link cleaning rules: redirect wrappers, tracking tags, what counts as a site
     vault.ts       encrypted password vault (safeStorage + Touch ID)
@@ -223,7 +236,7 @@ The folder is `~/Library/Application Support/Webscape Wanderer` on macOS, `%APPD
 - **No extensions:** this is a design choice, and it won't change.
 - **No sync:** passwords stay on this machine.
 - **No Touch ID fallback:** on Macs without Touch ID, and on Windows and Linux, the vault is protected only by your OS login keychain. There is no extra prompt.
-- **Fingerprinting:** tab isolation stops cookie and storage tracking. It doesn't stop browser fingerprinting.
+- **Fingerprinting:** workspace isolation stops cookie and storage tracking. It doesn't stop browser fingerprinting.
 - **Link cleaning has gaps:** link shorteners (`t.co`, `bit.ly`) can't be unwrapped without contacting them. Gmail's link wrapper is skipped, so its occasional "suspicious link" warning is too. After a server redirect through another site (some ad links), the final page's scripts can still see the site you clicked on, though no `Referer` header is sent.
 - **Two-step logins:** sign-ins where the username and password are on separate pages may save without the username.
 
@@ -232,7 +245,7 @@ The folder is `~/Library/Application Support/Webscape Wanderer` on macOS, `%APPD
 The browser engine is the `electron` package, which bundles Chromium. Electron releases a new major version about every 8 weeks and supports only the newest three, so an app that isn't updated stops getting security fixes within about six months.
 
 - **Dependabot** ([.github/dependabot.yml](.github/dependabot.yml)) checks npm daily. Electron updates get their own pull request.
-- **CI** ([.github/workflows/ci.yml](.github/workflows/ci.yml)) type-checks, builds, **smoke-tests** and runs the **vault** and **bookmarks** tests on every pull request on macOS. The smoke test launches the real browser and checks that the UI loads, that each tab gets its own in-memory session, and that the user agent doesn't reveal Electron.
+- **CI** ([.github/workflows/ci.yml](.github/workflows/ci.yml)) type-checks, builds, **smoke-tests** and runs the **vault**, **bookmarks**, **page reader**, **link cleaning**, **flip** and **workspaces** tests on every push and pull request on macOS. The smoke test launches the real browser and checks that the UI loads, that each new workspace gets its own in-memory session, and that the user agent doesn't reveal Electron.
 - **Patch and minor updates** are mostly security fixes. Merge them as soon as CI is green.
 - **Major updates** can change Electron's APIs. Merge them after CI passes and a quick manual check with `npm start`.
 
@@ -243,6 +256,8 @@ npm run build && WEBSCAPE_SMOKE_TEST=1 npx electron .   # smoke test
 npm run test:vault                                     # password vault, via the real keychain
 npm run test:bookmarks                                 # bookmarks, via the real keychain
 npm run test:links                                     # link cleaning, against local test servers
+npm run test:flip                                      # switching a tab to fresh memory, and Back
+npm run test:workspaces                                # workspaces: memory, borders, Add to Workspace
 ```
 
 The vault and bookmarks tests use their own keychain entries and a temporary folder, so they never touch your saved passwords or bookmarks.

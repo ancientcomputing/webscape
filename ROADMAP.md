@@ -13,7 +13,7 @@ is then, in [docs/plans/](docs/plans/).
 | Release | What ships | Build plan |
 |---|---|---|
 | 0.2 | Link cleaning | [link-cleaning.md](docs/plans/link-cleaning.md) |
-| 0.3 | Workspaces in memory only: the tree, ⌘T, borders, admitting sites, bringing tabs in, renaming | [workspaces.md](docs/plans/workspaces.md) |
+| 0.3 | Workspaces in memory only: the tree, ⌘T, borders, admitting sites, bringing tabs in, renaming (built on `main`, being dogfooded) | [workspaces.md](docs/plans/workspaces.md), [dogfood checklist](docs/plans/dogfood-0.3.md) |
 | 0.4 | The search workspace | to do |
 | 0.5 | Keeping workspaces across a quit: encrypted save, 30+30-day expiry and holding area, one Touch ID per launch, lock on sleep | to do |
 
@@ -57,8 +57,10 @@ one identity, one memory and the tabs that use it.
   storage, so Gmail, Docs and Drive work together without signing in again.
 - **The border is controlled.**
   - *Going in:* a site joins a workspace only if it belongs there or you admit
-    it. For example, "Continue with Google" on ChatGPT offers to let ChatGPT
-    into the Google workspace for that tab only.
+    it. For example, Add to Workspace lets ChatGPT into the Google workspace
+    until its tab closes, so "Continue with Google" goes straight through.
+    (Offering this automatically when you choose "Continue with Google" is a
+    later idea; 0.3 has the manual command.)
   - *Going out:* a link to a site outside the workspace leaves it, with fresh
     memory and no cookies, referrer or tracking tags from the old one.
 

@@ -245,11 +245,16 @@ function bookmarksChanged(): void {
   });
 }
 
-/** Open bookmarks in a fresh private tab (its own empty memory), or in the current tab. */
-function openBookmarkUrl(url: string, where: 'new' | 'current' = 'new'): void {
+/**
+ * Open a bookmark: in a fresh workspace (the default), in place in the current
+ * tab (like typing the address), or as a new tab in the current workspace.
+ */
+function openBookmarkUrl(url: string, where: 'new' | 'current' | 'tab' = 'new'): void {
   const clean = cleanUrl(url);
   if (!clean || !tabs) return;
-  if (where === 'current' && tabs.active) tabs.active.view.webContents.loadURL(clean).catch(() => {});
+  const active = tabs.active;
+  if (where === 'current' && active) tabs.navigateTyped(active, clean);
+  else if (where === 'tab' && active) tabs.create(clean, { partition: active.partition });
   else tabs.create(clean);
 }
 
@@ -543,6 +548,7 @@ function registerUIHandlers(): void {
     if (!tabs || !tab) return;
     const ws = tab.workspace;
     const count = tabs.tabs.filter((t) => t.workspace === ws).length;
+    const others = tabs.listWorkspaces().filter((w) => w.id !== ws.id);
     Menu.buildFromTemplate([
       {
         label: 'New Tab in This Workspace',
@@ -550,6 +556,11 @@ function registerUIHandlers(): void {
           tabs?.select(tab.id);
           startNew('new-tab');
         },
+      },
+      {
+        label: 'Add to Workspace',
+        enabled: others.length > 0 && /^https?:/.test(tab.url),
+        submenu: others.map((w) => ({ label: w.label, click: () => tabs?.addToWorkspace(tab.id, w.id) })),
       },
       { type: 'separator' },
       { label: ws.name ? 'Rename Workspace…' : 'Name Workspace…', click: () => sendCommand(`rename-workspace:${ws.id}`) },
@@ -638,7 +649,19 @@ function registerUIHandlers(): void {
     await bookmarks!.restore(lastRemovedBookmark);
     lastRemovedBookmark = null;
   });
-  handle('ui:bookmarkOpen', (url: unknown, where: unknown) => openBookmarkUrl(str(url), where === 'current' ? 'current' : 'new'));
+  handle('ui:bookmarkOpen', (url: unknown, where: unknown) => openBookmarkUrl(str(url), where === 'current' || where === 'tab' ? where : 'new'));
+  // Right-click on a bookmark: choose where it opens.
+  handle('ui:bookmarkMenu', (url: unknown) => {
+    const u = str(url);
+    if (!cleanUrl(u)) return;
+    const here = !!tabs?.active;
+    const done = () => sendCommand('close-pages');
+    Menu.buildFromTemplate([
+      { label: 'Open in New Workspace', click: () => { openBookmarkUrl(u, 'new'); done(); } },
+      { label: 'Open in New Tab in This Workspace', enabled: here, click: () => { openBookmarkUrl(u, 'tab'); done(); } },
+      { label: 'Open Here', enabled: here, click: () => { openBookmarkUrl(u, 'current'); done(); } },
+    ]).popup();
+  });
   handle('ui:bookmarkSave', async (id: unknown, patch: unknown) => {
     const p = (patch ?? {}) as Record<string, unknown>;
     const fields = {

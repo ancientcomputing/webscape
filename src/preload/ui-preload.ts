@@ -5,7 +5,7 @@ const INVOKE = new Set([
   'ui:state', 'ui:newTab', 'ui:newWorkspace', 'ui:addressCancel', 'ui:tabMenu', 'ui:renameWorkspace', 'ui:editing', 'ui:select', 'ui:close', 'ui:navigate', 'ui:nav', 'ui:focusPage', 'ui:overlay', 'ui:setLegacy', 'ui:setTheme', 'ui:addressPopover', 'ui:addressPopoverClose', 'ui:addressPopoverHeight', 'ui:searchView', 'ui:answersFirst', 'ui:openResult', 'ui:home', 'ui:layout',
   'ui:vaultUnlock', 'ui:vaultLock', 'ui:vaultList', 'ui:vaultCopy', 'ui:vaultDelete', 'ui:vaultAdd',
   'ui:copySecret', 'ui:fillCandidates', 'ui:fill', 'ui:saveDecision',
-  'ui:bookmarks', 'ui:bookmarkToggle', 'ui:bookmarkAdd', 'ui:bookmarkUndo', 'ui:bookmarkOpen', 'ui:bookmarkSave', 'ui:bookmarkDelete',
+  'ui:bookmarks', 'ui:bookmarkToggle', 'ui:bookmarkAdd', 'ui:bookmarkUndo', 'ui:bookmarkOpen', 'ui:bookmarkMenu', 'ui:bookmarkSave', 'ui:bookmarkDelete',
   'ui:folderAdd', 'ui:folderRename', 'ui:folderDelete', 'ui:bookmarksUnlock', 'ui:bookmarksLock',
   'ui:bookmarksSetTouchID', 'ui:bookmarksImport', 'ui:bookmarksExport',
 ]);

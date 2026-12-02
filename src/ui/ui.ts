@@ -95,7 +95,7 @@ function renderTabs(): void {
     state.activeId,
     [...collapsed],
     state.legacy,
-    state.tabs.map((t) => [t.id, t.title, t.url, t.host, t.loading, t.workspaceId, t.workspaceName]),
+    state.tabs.map((t) => [t.id, t.title, t.url, t.host, t.loading, t.workspaceId, t.workspaceName, t.admitted]),
   ]);
   if (key === tabsKey) return;
   tabsKey = key;
@@ -166,6 +166,7 @@ function renderTabs(): void {
       avatarFor(tab),
       isRoot && tab.workspaceName ? h('span', { class: 'ws-name', text: tab.workspaceName }) : null,
       h('span', { class: 'tab-title', text: tab.title }),
+      tab.admitted ? h('span', { class: 'ws-admitted', text: 'added', title: 'Added to this workspace. When its last tab here closes, its data is removed from the workspace.' }) : null,
       toggle,
       close,
     );
@@ -671,9 +672,18 @@ function renderFavorites(): void {
       li.addEventListener('auxclick', (e) => {
         if (e.button === 1) void api.invoke('ui:bookmarkOpen', b.url, 'new');
       });
+      bookmarkMenu(li, b.url);
       return li;
     }),
   );
+}
+
+/** Right-click on a bookmark: Open in New Workspace / New Tab in This Workspace / Here. */
+function bookmarkMenu(el: HTMLElement, url: string): void {
+  el.addEventListener('contextmenu', (e) => {
+    e.preventDefault();
+    void api.invoke('ui:bookmarkMenu', url);
+  });
 }
 
 // --- Legacy personal toolbar -------------------------------------------------
@@ -686,6 +696,7 @@ function renderLegacyFavorites(): void {
         closePages();
         void api.invoke('ui:bookmarkOpen', b.url, 'new');
       });
+      bookmarkMenu(chip, b.url);
       return chip;
     }),
   );
@@ -837,7 +848,7 @@ function renderBookmarkItems(): void {
       });
       const del = h('button', { class: 'btn ghost small danger', text: 'Delete' });
       del.addEventListener('click', () => void guarded(() => api.invoke('ui:bookmarkDelete', b.id)));
-      return h(
+      const row = h(
         'li',
         { class: 'vault-row' },
         bookmarkAvatar(b),
@@ -849,6 +860,8 @@ function renderBookmarkItems(): void {
         ),
         h('div', { class: 'row' }, open, edit, del),
       );
+      bookmarkMenu(row, b.url);
+      return row;
     }),
   );
 }
@@ -1102,7 +1115,9 @@ api.onState((s) => {
 });
 
 api.onCommand((cmd) => {
-  if (cmd.startsWith('rename-workspace:')) {
+  if (cmd === 'close-pages') {
+    closePages();
+  } else if (cmd.startsWith('rename-workspace:')) {
     startRename(Number(cmd.slice('rename-workspace:'.length)));
   } else if (cmd === 'focus-address') {
     closePages();

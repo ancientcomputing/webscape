@@ -18,6 +18,8 @@ export interface TabState {
   workspaceId: number;
   /** The workspace's name, once renamed (null: shown by its site). */
   workspaceName: string | null;
+  /** Showing a site brought into its workspace with Add to Workspace (until its last tab there closes). */
+  admitted: boolean;
 }
 
 export interface SavePrompt {
@@ -129,4 +131,4 @@ export interface AddressTarget {
   label: string;
 }
 
-export type UICommand = 'focus-address' | 'toggle-vault' | 'toggle-bookmarks' | 'new-tab-focus' | `rename-workspace:${number}`;
+export type UICommand = 'focus-address' | 'toggle-vault' | 'toggle-bookmarks' | 'new-tab-focus' | 'close-pages' | `rename-workspace:${number}`;
