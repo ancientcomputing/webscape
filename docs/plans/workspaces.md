@@ -208,7 +208,14 @@ The smoke test's check that "each tab gets its own session" changes to
    addresses (`navigateTyped`); pages it merely passes through, such as
    sign-in pages, no longer count, or a ChatGPT workspace that signed in with
    Google would "own" google.com. Checked in the app.
-6. The border going out, including the flip.
+6. The border going out, including the flip. **Done:** `leavesWorkspace` in
+   `tabs.ts`. A plain link click stays if it goes to the page's own site or to
+   any site the workspace covers (first page and typed addresses); otherwise
+   it flips (workspace of one) or opens a new tab (bigger workspace), joining
+   the owning workspace if there is one. Search results always leave, except
+   links within the search site (Images, the next page); Google `/goto` links
+   always leave; sign-in links always stay. Covered by the workspaces test;
+   live, a Google result still flips with no referrer, and Back/Forward work.
 7. Add to Workspace and admitted-site cleanup.
 8. Tests, docs, dogfood, then 0.3.
 

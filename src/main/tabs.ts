@@ -3,7 +3,7 @@ import crypto from 'node:crypto';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import type { TabState } from '../shared/types';
-import { isGoogleGoto, isSearchPage, isSignInFlow, leavesSite, siteOf, unwrapRedirect } from './links';
+import { isGoogleGoto, isSearchPage, isSignInFlow, sameSite, siteOf, unwrapRedirect } from './links';
 import { blockedCount, forgetBlockedCount, matchSignInIdentity, setupSession } from './privacy';
 
 export const START_PAGE = pathToFileURL(path.join(__dirname, '../ui/newtab.html')).href;
@@ -359,11 +359,27 @@ export class TabManager {
 
   /** What a plain click on a link to `href` from the page at `from` should do. */
   borderFor(tab: Tab, from: string, href: string): 'stay' | 'flip' | 'new-tab' {
-    if (!leavesSite(from, href) || isSignInFlow(href)) return 'stay';
+    if (!this.leavesWorkspace(tab.workspace, from, href) || isSignInFlow(href)) return 'stay';
     // A memory shared with other tabs (a sign-in pop-up) can't be flipped away
     // from in just one of them; open the link beside it instead.
     const sharing = this.tabs.filter((t) => t.partition === tab.partition).length;
     return sharing > 1 ? 'new-tab' : 'flip';
+  }
+
+  /**
+   * Does a link from the page at `from` to `href` leave this workspace? It stays
+   * if it goes to the page's own site or to any site the workspace covers (its
+   * first page's and typed ones). Search results always leave (except links
+   * within the search site, like its Images tab), and so do Google's opaque
+   * /goto result links.
+   */
+  leavesWorkspace(ws: Workspace, from: string, href: string): boolean {
+    if (isGoogleGoto(href)) return true;
+    const dest = unwrapRedirect(href);
+    if (isSearchPage(from)) return !sameSite(from, dest);
+    if (sameSite(from, dest)) return false;
+    const site = siteOf(dest);
+    return !(site && ws.sites.has(site));
   }
 
   flip(tab: Tab, url: string): void {

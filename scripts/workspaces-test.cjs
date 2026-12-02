@@ -12,6 +12,8 @@
 //   - renaming a workspace, and closing all its tabs at once
 //   - going in: new-tab links join the workspace that owns the site (most
 //     recently used first), except search results
+//   - the border going out: links stay within the page's site and the
+//     workspace's sites; search results and /goto links always leave
 const { app, BaseWindow, session } = require('electron');
 const fs = require('node:fs');
 const http = require('node:http');
@@ -157,6 +159,27 @@ app.whenReady().then(async () => {
     tabs.select(second.id);
     assert.equal(tabs.openLink(`${L}/mru2`, `${I}/away`).workspace, second.workspace, 'most recent: second');
     console.log('most recently used workspace wins: ok');
+
+    // The border going out: a link stays if it goes to a site the workspace covers.
+    const t = tabs.create(`${L}/t`);
+    await loaded(t, '/t');
+    tabs.navigateTyped(t, `${I}/typed2`); // typing covers 127.0.0.1 too
+    await loaded(t, '/typed2');
+    tabs.navigateTyped(t, `${L}/t2`);
+    await loaded(t, '/t2');
+    await t.view.webContents.executeJavaScript(`setTimeout(() => document.getElementById('cross').click())`, true);
+    await loaded(t, '/other');
+    assert.equal(t.legs.length, 1, 'a covered site stays in place (no flip)');
+    console.log('link to a covered site stays: ok');
+
+    const border = (from, href) => tabs.borderFor(t, from, href);
+    assert.equal(border(`${L}/t2`, 'http://unowned.invalid/'), 'flip', 'an uncovered site leaves');
+    assert.equal(border('https://duckduckgo.com/?q=x', `${L}/covered`), 'flip', 'search results leave even to covered sites');
+    assert.equal(border('https://www.google.com/search?q=x', 'https://www.google.com/search?q=x&tbm=isch'), 'stay', 'links within the search site stay');
+    assert.equal(border(`${L}/t2`, 'https://www.google.com/goto?url=tok'), 'flip', '/goto always leaves');
+    assert.equal(border(`${L}/t2`, 'https://accounts.google.com/signin'), 'stay', 'sign-in links stay');
+    assert.equal(border('https://idp.invalid/login', 'https://idp.invalid/forgot'), 'stay', "links within the page's own site stay");
+    console.log('border rules: ok');
 
     console.log('WORKSPACES TEST PASSED');
     app.exit(0);
