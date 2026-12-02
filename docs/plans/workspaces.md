@@ -57,7 +57,7 @@ interface Workspace {
   id: number;
   partition: string;          // tab-<uuid>, in memory as today
   name: string | null;        // null until renamed; shown as its site
-  sites: Set<string>;         // sites it covers: its first page's, plus any you typed or added
+  sites: Set<string>;         // sites it covers: its first page's, plus any you typed or added (not pages it passes through)
   admitted: Map<string, Set<number>>; // sites brought in with Add to Workspace -> tabs showing them
 }
 ```
@@ -189,8 +189,25 @@ The smoke test's check that "each tab gets its own session" changes to
    "New tab in <site>" or "New workspace" (the floating box in the modern
    look, the Location field in Legacy); Return creates the tab, Esc or
    clicking away creates nothing. The sidebar's + and "New tab" buttons do ⌘T.
-   Checked in the app in both looks. Rename is still to do.
-5. Routing in.
+   Checked in the app in both looks. **Rename done:** right-click a tab (or
+   File → Rename Workspace…) → Name/Rename Workspace… edits the name in place
+   on the workspace's first tab; Return saves, Esc cancels, an empty name goes
+   back to the site. The same menu has New Tab in This Workspace and Close
+   Workspace.
+   **Found in the app:** a page that finishes loading takes keyboard focus
+   from any field you're typing in (Electron moves focus to a page as it
+   commits). Main now hands focus back to the field being edited after a
+   commit (`TabManager.onPageCommit`), and the sidebar fields wait a moment
+   before treating a blur as leaving.
+5. Routing in. **Done:** `TabManager.openLink` sends a link opened in a new
+   tab (target=_blank, ⌘-click, middle-click, and the border's new-tab case)
+   to the workspace that owns its site, most recently used first. Links from
+   search pages (`isSearchPage`) and Google `/goto` links stay fresh, as do
+   bookmarks, Answers results and Open Link in New Private Tab. **Changed while
+   building:** a workspace's sites are now only its first page's and typed
+   addresses (`navigateTyped`); pages it merely passes through, such as
+   sign-in pages, no longer count, or a ChatGPT workspace that signed in with
+   Google would "own" google.com. Checked in the app.
 6. The border going out, including the flip.
 7. Add to Workspace and admitted-site cleanup.
 8. Tests, docs, dogfood, then 0.3.

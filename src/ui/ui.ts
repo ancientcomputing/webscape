@@ -85,14 +85,17 @@ function avatarFor(tab: TabState): HTMLElement {
 let tabsKey = '';
 /** Workspaces whose other tabs are folded away under their first tab (this window only). */
 const collapsed = new Set<number>();
+/** The workspace whose name is being edited (its first tab shows a text field). */
+let renaming: number | null = null;
 
 function renderTabs(): void {
+  if (renaming !== null) return; // don't rebuild under the user's typing
   // Blocked counts tick constantly while pages load; only rebuild when something visible changed.
   const key = JSON.stringify([
     state.activeId,
     [...collapsed],
     state.legacy,
-    state.tabs.map((t) => [t.id, t.title, t.url, t.host, t.loading, t.workspaceId]),
+    state.tabs.map((t) => [t.id, t.title, t.url, t.host, t.loading, t.workspaceId, t.workspaceName]),
   ]);
   if (key === tabsKey) return;
   tabsKey = key;
@@ -161,10 +164,17 @@ function renderTabs(): void {
       },
       isRoot && group.length === 1 ? h('span', { class: 'ws-spacer' }) : null,
       avatarFor(tab),
+      isRoot && tab.workspaceName ? h('span', { class: 'ws-name', text: tab.workspaceName }) : null,
       h('span', { class: 'tab-title', text: tab.title }),
       toggle,
       close,
     );
+    li.dataset.workspace = String(tab.workspaceId);
+    if (isRoot) li.dataset.root = '';
+    li.addEventListener('contextmenu', (e) => {
+      e.preventDefault();
+      void api.invoke('ui:tabMenu', tab.id);
+    });
     li.addEventListener('click', () => {
       closePages();
       void api.invoke('ui:select', tab.id);
@@ -175,6 +185,46 @@ function renderTabs(): void {
     rows.push(li);
   }
   list.replaceChildren(...rows);
+}
+
+/** Edit a workspace's name in place, on its first tab. Return saves, Esc cancels; empty goes back to its site. */
+function startRename(workspaceId: number): void {
+  const row = $('tabs').querySelector<HTMLElement>(`li[data-workspace="${workspaceId}"][data-root]`);
+  const tab = state.tabs.find((t) => t.workspaceId === workspaceId);
+  if (!row || !tab) return;
+  renaming = workspaceId;
+  const field = h('input', {
+    class: 'ws-rename',
+    attrs: { type: 'text', 'aria-label': 'Workspace name', placeholder: tab.host || 'Workspace name', maxlength: '60', spellcheck: 'false' },
+  });
+  field.value = tab.workspaceName ?? '';
+  row.querySelector('.ws-name')?.remove();
+  row.querySelector('.tab-title')?.replaceWith(field);
+  let done = false;
+  const finish = (save: boolean) => {
+    if (done) return;
+    done = true;
+    void api.invoke('ui:editing', false);
+    renaming = null;
+    tabsKey = '';
+    if (save) void api.invoke('ui:renameWorkspace', workspaceId, field.value);
+    renderTabs();
+  };
+  field.addEventListener('click', (e) => e.stopPropagation());
+  field.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter') finish(true);
+    else if (e.key === 'Escape') finish(false);
+  });
+  field.addEventListener('focus', () => void api.invoke('ui:editing', true));
+  // Clicking away saves. Wait a moment first: a page finishing its load takes
+  // focus briefly and the browser hands it back.
+  field.addEventListener('blur', () =>
+    setTimeout(() => {
+      if (!(document.hasFocus() && document.activeElement === field)) finish(true);
+    }, 150),
+  );
+  field.focus();
+  field.select();
 }
 
 // ---------------------------------------------------------------------------
@@ -253,15 +303,22 @@ address.addEventListener('focus', () => {
 
 for (const field of [legacyAddress]) {
   field.addEventListener('focus', () => {
+    void api.invoke('ui:editing', true);
+    if (editingAddress) return; // focus came back after a page load took it: keep what's typed
     editingAddress = true;
     field.select();
   });
   field.addEventListener('blur', () => {
-    editingAddress = false;
-    field.placeholder = '';
-    // Leaving the field cancels a pending ⌘T / ⌘N (a small delay lets Return land first).
-    if (state.addressTarget) setTimeout(() => state.addressTarget && void api.invoke('ui:addressCancel'), 200);
-    renderChrome();
+    // Wait a moment: a page finishing its load takes focus briefly, and the
+    // browser hands it back. Only a real departure ends the edit.
+    setTimeout(() => {
+      if (document.hasFocus() && document.activeElement === field) return;
+      void api.invoke('ui:editing', false);
+      editingAddress = false;
+      field.placeholder = '';
+      if (state.addressTarget) void api.invoke('ui:addressCancel'); // leaving cancels a pending ⌘T / ⌘N
+      renderChrome();
+    }, 150);
   });
   field.addEventListener('keydown', (e) => {
     if (e.key === 'Escape') {
@@ -1045,7 +1102,9 @@ api.onState((s) => {
 });
 
 api.onCommand((cmd) => {
-  if (cmd === 'focus-address') {
+  if (cmd.startsWith('rename-workspace:')) {
+    startRename(Number(cmd.slice('rename-workspace:'.length)));
+  } else if (cmd === 'focus-address') {
     closePages();
     if (state.legacy) {
       legacyAddress.focus();

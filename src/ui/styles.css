@@ -188,6 +188,12 @@ body.light #theme-toggle .i-sun { display: none; }
 .ws-count { display: none; }
 .tab.ws-folded .ws-count { display: inline; }
 .ws-toggle:hover { background: var(--wash); color: var(--text); }
+.ws-name { flex: none; max-width: 45%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; color: var(--text); }
+.ws-name + .tab-title { color: var(--muted); }
+.ws-rename {
+  flex: 1; min-width: 0; height: 22px; padding: 0 6px; border: 1px solid var(--accent); border-radius: 5px;
+  background: var(--panel-2); color: var(--text); font: inherit; outline: none;
+}
 .tab-title { flex: 1; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .tab-close {
   width: 22px; height: 22px; border: 0; border-radius: 6px; background: none;

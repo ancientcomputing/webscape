@@ -3,7 +3,7 @@ import crypto from 'node:crypto';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import type { TabState } from '../shared/types';
-import { isSignInFlow, leavesSite, siteOf } from './links';
+import { isGoogleGoto, isSearchPage, isSignInFlow, leavesSite, siteOf, unwrapRedirect } from './links';
 import { blockedCount, forgetBlockedCount, matchSignInIdentity, setupSession } from './privacy';
 
 export const START_PAGE = pathToFileURL(path.join(__dirname, '../ui/newtab.html')).href;
@@ -28,10 +28,13 @@ export interface Workspace {
   readonly partition: string;
   /** Set by renaming; until then the workspace is shown by its site. */
   name: string | null;
-  /** Sites (registrable domains) it covers: its pages' sites, added as they load. */
+  /** Sites (registrable domains) it covers: its first page's, plus any you typed. Pages it merely
+   *  passes through (sign-in pages, redirects) don't count. */
   readonly sites: Set<string>;
   /** Pages (leg views) that use it. */
   users: number;
+  /** Order in which its tabs were last shown (higher is more recent; for choosing between workspaces on the same site). */
+  lastUsed: number;
 }
 
 /**
@@ -93,6 +96,7 @@ export class TabManager {
   /** Live workspaces by partition. */
   private readonly workspaces = new Map<string, Workspace>();
   private nextWorkspaceId = 1;
+  private useCount = 0;
 
   constructor(
     private readonly win: BaseWindow,
@@ -110,7 +114,7 @@ export class TabManager {
       const what = tab && typeof from === 'string' && typeof href === 'string' ? this.borderFor(tab, from, href) : 'stay';
       e.returnValue = what;
       if (what === 'flip') setImmediate(() => this.flip(tab!, href as string));
-      if (what === 'new-tab') setImmediate(() => this.create(href as string));
+      if (what === 'new-tab') setImmediate(() => this.openLink(href as string, from as string));
     });
   }
 
@@ -126,12 +130,55 @@ export class TabManager {
   private useWorkspace(partition?: string): Workspace {
     let ws = partition ? this.workspaces.get(partition) : undefined;
     if (!ws) {
-      ws = { id: this.nextWorkspaceId++, partition: partition ?? `tab-${crypto.randomUUID()}`, name: null, sites: new Set(), users: 0 };
+      ws = { id: this.nextWorkspaceId++, partition: partition ?? `tab-${crypto.randomUUID()}`, name: null, sites: new Set(), users: 0, lastUsed: ++this.useCount };
       this.workspaces.set(ws.partition, ws);
       setupSession(session.fromPartition(ws.partition), () => (this.win.isDestroyed() ? null : this.win), () => this.changed());
     }
     ws.users++;
     return ws;
+  }
+
+  /** The live workspace with this id, if any. */
+  workspaceById(id: number): Workspace | undefined {
+    for (const ws of this.workspaces.values()) if (ws.id === id) return ws;
+    return undefined;
+  }
+
+  /** Name a workspace; an empty name goes back to showing its site. */
+  renameWorkspace(id: number, name: string | null): void {
+    const ws = this.workspaceById(id);
+    if (!ws) return;
+    ws.name = name?.replace(/\s+/g, ' ').trim().slice(0, 60) || null;
+    this.changed();
+  }
+
+  /** Close every tab whose current page is in this workspace. */
+  closeWorkspace(id: number): void {
+    for (const t of this.tabs.filter((t) => t.workspace.id === id)) this.close(t.id);
+  }
+
+  /**
+   * Open a link in a new tab, joining the workspace that owns its site if there
+   * is one (most recently used first), so a link to docs.google.com opens signed
+   * in. Search results never join one: links from a search page, and Google's
+   * opaque /goto links, open with fresh memory.
+   */
+  openLink(url: string, from: string, opts: { background?: boolean } = {}): Tab {
+    let owner: Workspace | undefined;
+    if (!isSearchPage(from) && !isGoogleGoto(url)) {
+      const site = siteOf(unwrapRedirect(url));
+      for (const ws of this.workspaces.values()) {
+        if (site && ws.sites.has(site) && (!owner || ws.lastUsed > owner.lastUsed)) owner = ws;
+      }
+    }
+    return this.create(url, { partition: owner?.partition, background: opts.background });
+  }
+
+  /** Load an address you typed, in place: the workspace now covers its site too. */
+  navigateTyped(tab: Tab, url: string): void {
+    const site = siteOf(url);
+    if (site) tab.workspace.sites.add(site);
+    tab.view.webContents.loadURL(url).catch(() => {});
   }
 
   /** The live workspace using this partition, if any. */
@@ -228,10 +275,13 @@ export class TabManager {
       if (details.isMainFrame && !details.isSameDocument) forgetBlockedCount(wc.id);
     });
     wc.on('did-navigate', (_e, url) => {
-      // Every page a workspace's tabs load adds its site to the workspace.
+      // A workspace takes on the site of its first page. (Typed addresses add theirs
+      // through navigateTyped; sign-in pages and redirects add nothing.)
+      const ws = this.workspaces.get(partition);
       const site = siteOf(url);
-      if (site) this.workspaces.get(partition)?.sites.add(site);
+      if (ws && site && ws.sites.size === 0) ws.sites.add(site);
       if (!showing()) return;
+      this.onPageCommit?.();
       this.pruneForward(tab);
       tab.hasLoginForm = false;
       onNavigate(url);
@@ -271,8 +321,8 @@ export class TabManager {
           },
         };
       }
-      // Ordinary links opened in a new tab get a brand new, isolated memory.
-      this.create(url, { background: disposition === 'background-tab' });
+      // Links opened in a new tab: into the workspace that owns the site, else fresh memory.
+      this.openLink(url, wc.getURL(), { background: disposition === 'background-tab' });
       return { action: 'deny' };
     });
 
@@ -361,6 +411,7 @@ export class TabManager {
     tab.view = leg.view;
     tab.workspace = leg.workspace;
     tab.partition = leg.workspace.partition;
+    leg.workspace.lastUsed = ++this.useCount;
     const wc = leg.view.webContents;
     const url = wc.getURL();
     if (url) tab.url = url.startsWith(ERROR_PAGE) ? (new URL(url).searchParams.get('u') ?? url) : url;
@@ -405,6 +456,7 @@ export class TabManager {
     const prev = this.active;
     if (prev && prev !== next) this.win.contentView.removeChildView(prev.view);
     this.activeId = id;
+    next.workspace.lastUsed = ++this.useCount;
     this.win.contentView.addChildView(next.view);
     next.view.setBounds(this.bounds());
     next.view.setVisible(!this.overlay);
@@ -447,6 +499,12 @@ export class TabManager {
     ses.clearCache().catch(() => {});
     ses.clearAuthCache().catch(() => {});
   }
+
+  /**
+   * Called when a page commits a navigation. Chromium moves keyboard focus to a
+   * page as it commits, even away from a field you're typing in elsewhere.
+   */
+  onPageCommit: (() => void) | null = null;
 
   /** Called after a tab's page changes (full navigation or in-page). */
   onNavigated: ((tab: Tab) => void) | null = null;
@@ -499,6 +557,7 @@ export class TabManager {
         blocked: wc.isDestroyed() ? 0 : blockedCount(wc.id),
         linkedTo: t.linkedTo,
         workspaceId: t.workspace.id,
+        workspaceName: t.workspace.name,
       };
     });
   }

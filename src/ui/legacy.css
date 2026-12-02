@@ -203,6 +203,9 @@ body.legacy .ws-toggle:hover { background: #fff; color: var(--ink); }
 body.legacy .ws-toggle svg, body.legacy .ws-count { display: none !important; }
 body.legacy .ws-box { display: block; margin-top: -1px; }
 body.legacy .tab.active .ws-toggle { border-color: #fff; }
+body.legacy .ws-name { color: inherit; font-weight: bold; }
+body.legacy .ws-name + .tab-title { color: inherit; opacity: .75; }
+body.legacy .ws-rename { height: 18px; border: 0; border-radius: 0; box-shadow: var(--sunken); background: #fff; color: var(--ink); padding: 0 3px; }
 body.legacy .tab.ws-child { margin-left: 18px; }
 body.legacy .tab.ws-child::after {
   content: ""; position: absolute; left: -13px; top: 0; bottom: 0; width: 9px;

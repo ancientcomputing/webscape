@@ -190,6 +190,9 @@ function buildState(): AppState {
 // ⌘T and ⌘N lead with the address: the address box opens first, and the tab is
 // only created when you press Return (Esc or clicking away creates nothing).
 // ---------------------------------------------------------------------------
+/** True while a text field in the sidebar (Location, a workspace name) is being edited. */
+let uiEditing = false;
+
 let addressTarget: { kind: 'new-tab' | 'new-workspace'; label: string; partition: string | null } | null = null;
 
 function startNew(kind: 'new-tab' | 'new-workspace'): void {
@@ -354,6 +357,12 @@ function createWindow(): void {
 
   tabs = new TabManager(win, contentBounds, pushState, () => sendCommand('focus-address'));
   tabs.legacy = settings.legacy;
+  // A page that finishes loading takes keyboard focus; if you were typing in
+  // the address box or a sidebar field, give it back.
+  tabs.onPageCommit = () => {
+    if (popoverMode === 'edit') setImmediate(() => popover?.webContents.focus());
+    else if (uiEditing) setImmediate(() => ui?.webContents.focus());
+  };
   // "Show answers first": analyze each search as it loads.
   tabs.onNavigated = (tab) => {
     if (settings.answersFirst && insights && searchQuery(tab.url)) {
@@ -528,7 +537,32 @@ function registerUIHandlers(): void {
     else startNew('new-tab');
   });
   handle('ui:newWorkspace', () => startNew('new-workspace'));
+  // Right-click on a tab in the sidebar.
+  handle('ui:tabMenu', (id: unknown) => {
+    const tab = tabs?.tabs.find((t) => t.id === id);
+    if (!tabs || !tab) return;
+    const ws = tab.workspace;
+    const count = tabs.tabs.filter((t) => t.workspace === ws).length;
+    Menu.buildFromTemplate([
+      {
+        label: 'New Tab in This Workspace',
+        click: () => {
+          tabs?.select(tab.id);
+          startNew('new-tab');
+        },
+      },
+      { type: 'separator' },
+      { label: ws.name ? 'Rename Workspace…' : 'Name Workspace…', click: () => sendCommand(`rename-workspace:${ws.id}`) },
+      { label: count > 1 ? `Close Workspace (${count} Tabs)` : 'Close Tab', click: () => tabs?.closeWorkspace(ws.id) },
+    ]).popup();
+  });
+  handle('ui:renameWorkspace', (id: unknown, name: unknown) => {
+    if (typeof id === 'number') tabs?.renameWorkspace(id, typeof name === 'string' ? name : null);
+  });
   handle('ui:addressCancel', () => cancelNew());
+  handle('ui:editing', (on: unknown) => {
+    uiEditing = on === true;
+  });
   handle('ui:select', (id: number) => tabs?.select(id));
   handle('ui:close', (id: number) => tabs?.close(id));
   handle('ui:navigate', (input: string) => {
@@ -539,7 +573,7 @@ function registerUIHandlers(): void {
     closePopover(false);
     const tab = tabs?.active;
     if (!tab) return;
-    tab.view.webContents.loadURL(resolveInput(input)).catch(() => {});
+    tabs!.navigateTyped(tab, resolveInput(input));
     tab.view.webContents.focus();
   });
   handle('ui:nav', (action: NavAction) => {
@@ -739,6 +773,13 @@ function buildMenu(): void {
       submenu: [
         { label: 'New Tab', accelerator: 'CmdOrCtrl+T', click: () => startNew('new-tab') },
         { label: 'New Workspace', accelerator: 'CmdOrCtrl+N', click: () => startNew('new-workspace') },
+        {
+          label: 'Rename Workspace…',
+          click: () => {
+            const ws = tabs?.active?.workspace;
+            if (ws) sendCommand(`rename-workspace:${ws.id}`);
+          },
+        },
         { label: 'Close Tab', accelerator: 'CmdOrCtrl+W', click: () => tabs?.activeId != null && tabs.close(tabs.activeId) },
         { type: 'separator' },
         { label: 'Open Location…', accelerator: 'CmdOrCtrl+L', click: () => sendCommand('focus-address') },

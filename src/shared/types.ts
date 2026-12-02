@@ -16,6 +16,8 @@ export interface TabState {
   linkedTo: number | null;
   /** The workspace (shared memory) the tab's current page belongs to. */
   workspaceId: number;
+  /** The workspace's name, once renamed (null: shown by its site). */
+  workspaceName: string | null;
 }
 
 export interface SavePrompt {
@@ -127,4 +129,4 @@ export interface AddressTarget {
   label: string;
 }
 
-export type UICommand = 'focus-address' | 'toggle-vault' | 'toggle-bookmarks' | 'new-tab-focus';
+export type UICommand = 'focus-address' | 'toggle-vault' | 'toggle-bookmarks' | 'new-tab-focus' | `rename-workspace:${number}`;

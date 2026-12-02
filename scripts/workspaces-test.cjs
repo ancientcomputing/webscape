@@ -4,10 +4,14 @@
 // Grows with each step of docs/plans/workspaces.md. So far, the model:
 //   - every new tab is its own workspace (its own memory)
 //   - a pop-up joins its opener's workspace
-//   - a workspace covers the sites its pages load, including typed addresses
+//   - a workspace covers its first page's site and typed addresses, not pages
+//     it merely passes through
 //   - a flip starts a new workspace; Back returns to the old one
 //   - when a workspace's last page closes, it's gone and its memory is wiped
 //   - a workspace's tabs stay next to each other (the sidebar draws a tree)
+//   - renaming a workspace, and closing all its tabs at once
+//   - going in: new-tab links join the workspace that owns the site (most
+//     recently used first), except search results
 const { app, BaseWindow, session } = require('electron');
 const fs = require('node:fs');
 const http = require('node:http');
@@ -36,7 +40,8 @@ app.whenReady().then(async () => {
     let P = 0;
     const server = http.createServer((req, res) => {
       res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'set-cookie': 'seen=1; Path=/' });
-      res.end(`<!doctype html><title>${req.url}</title><a id="cross" href="http://127.0.0.1:${P}/other">other</a>`);
+      res.end(`<!doctype html><title>${req.url}</title><a id="cross" href="http://127.0.0.1:${P}/other">other</a>
+        <a id="blank" target="_blank" href="http://localhost:${P}/joined">joined</a>`);
     });
     await new Promise((r) => server.listen(0, '127.0.0.1', r));
     P = server.address().port;
@@ -70,9 +75,13 @@ app.whenReady().then(async () => {
     assert.equal(a.workspace.users, 1);
     console.log('pop-up joins its opener: ok');
 
-    // Sites are added as pages load, including a typed address (in place).
+    // A workspace covers its first page's site and sites you type, not pages it
+    // passes through (sign-in pages, redirects): those would make it "own" them.
     assert.deepEqual([...a.workspace.sites], ['localhost']);
-    await a.view.webContents.loadURL(`${I}/typed`);
+    await a.view.webContents.loadURL(`${I}/passing-through`);
+    await loaded(a, '/passing-through');
+    assert.deepEqual([...a.workspace.sites], ['localhost'], 'a page it passes through adds nothing');
+    tabs.navigateTyped(a, `${I}/typed`);
     await loaded(a, '/typed');
     assert.deepEqual([...a.workspace.sites].sort(), ['127.0.0.1', 'localhost'], 'typed site added');
     assert.equal(a.legs.length, 1, 'typing stays in place');
@@ -105,6 +114,49 @@ app.whenReady().then(async () => {
     assert.equal(order.indexOf(y.id), order.indexOf(a.id) + 1, 'joins right after its workspace');
     assert.ok(order.indexOf(x.id) > order.indexOf(y.id), 'other tabs stay after it');
     console.log('workspace tabs stay together: ok');
+
+    // Renaming, and closing a whole workspace.
+    tabs.renameWorkspace(a.workspace.id, '  Kilimanjaro   research  ');
+    assert.equal(a.workspace.name, 'Kilimanjaro research', 'name is tidied');
+    assert.equal(tabs.state().find((t) => t.id === a.id).workspaceName, 'Kilimanjaro research', 'name reaches the UI');
+    tabs.renameWorkspace(a.workspace.id, '   ');
+    assert.equal(a.workspace.name, null, 'an empty name goes back to the site');
+    const ws = a.workspace;
+    tabs.closeWorkspace(ws.id);
+    assert.ok(!tabs.tabs.includes(a) && !tabs.tabs.includes(y), 'all its tabs closed');
+    assert.ok(tabs.tabs.includes(x), 'other workspaces untouched');
+    assert.equal(tabs.workspaceById(ws.id), undefined, 'workspace gone');
+    console.log('rename and close workspace: ok');
+
+    // Going in: a link opened in a new tab joins the workspace that owns its site.
+    const home = tabs.create(`${L}/home`);
+    await loaded(home, '/home');
+    const away = tabs.create(`${I}/away`);
+    await loaded(away, '/away');
+    const before = tabs.tabs.length;
+    await away.view.webContents.executeJavaScript(`setTimeout(() => document.getElementById('blank').click())`, true);
+    await until(() => tabs.tabs.length === before + 1, 'the new tab');
+    const joined = tabs.tabs.find((t) => t.url.endsWith('/joined'));
+    assert.equal(joined.workspace, home.workspace, 'joined the workspace that owns the site');
+    console.log('new-tab link joins the owning workspace: ok');
+
+    // ...but never from a search page, and never through Google's /goto.
+    assert.notEqual(tabs.openLink(`${L}/r1`, 'https://duckduckgo.com/?q=x').workspace, home.workspace, 'search result stays fresh');
+    assert.notEqual(tabs.openLink(`${L}/r2`, 'https://www.google.com/search?q=x').workspace, home.workspace, 'Google result stays fresh');
+    assert.notEqual(tabs.openLink('https://www.google.com/goto?url=t', `${L}/home`).workspace.partition, home.partition, '/goto stays fresh');
+    // A site nobody owns: fresh.
+    assert.equal(tabs.openLink('http://unowned.invalid/', `${L}/home`).workspace.users, 1, 'unowned site is fresh');
+    console.log('search results stay fresh: ok');
+
+    // Two workspaces own the site: the most recently used wins.
+    const second = tabs.create(`${L}/second`); // like ⌘N: a separate workspace on the same site
+    await loaded(second, '/second');
+    assert.notEqual(second.workspace, home.workspace);
+    tabs.select(home.id);
+    assert.equal(tabs.openLink(`${L}/mru1`, `${I}/away`).workspace, home.workspace, 'most recent: home');
+    tabs.select(second.id);
+    assert.equal(tabs.openLink(`${L}/mru2`, `${I}/away`).workspace, second.workspace, 'most recent: second');
+    console.log('most recently used workspace wins: ok');
 
     console.log('WORKSPACES TEST PASSED');
     app.exit(0);

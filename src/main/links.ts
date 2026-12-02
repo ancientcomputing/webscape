@@ -145,3 +145,20 @@ export function isSignInFlow(raw: string): boolean {
   const p = u.searchParams;
   return p.has('client_id') && (p.has('redirect_uri') || p.has('response_type'));
 }
+
+/**
+ * Is this a search engine's results page? Links from it never join an existing
+ * workspace: search results always open with fresh memory.
+ */
+export function isSearchPage(raw: string): boolean {
+  const u = parse(raw);
+  if (!u) return false;
+  const host = u.hostname.toLowerCase();
+  const q = u.searchParams.has('q') || u.searchParams.has('p');
+  if (isGoogle(host)) return u.pathname === '/search' || u.pathname === '/webhp';
+  if (/(^|\.)duckduckgo\.com$/.test(host)) return q || u.pathname.startsWith('/html') || u.pathname.startsWith('/lite');
+  if (/(^|\.)bing\.com$/.test(host)) return u.pathname === '/search';
+  if (/(^|\.)(search\.)?yahoo\.com$/.test(host)) return u.pathname.startsWith('/search');
+  if (/(^|\.)(search\.brave\.com|startpage\.com|ecosia\.org|kagi\.com)$/.test(host)) return q || u.pathname.startsWith('/search');
+  return false;
+}
