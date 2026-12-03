@@ -2,7 +2,7 @@ import { dialog, ipcMain, Session, BaseWindow, WebContents } from 'electron';
 import { ElectronBlocker } from '@ghostery/adblocker-electron';
 import fs from 'node:fs/promises';
 import path from 'node:path';
-import { cleanNavigation, isGoogleGoto, leavesSite, sameSite } from './links';
+import { cleanNavigation, isGoogleClickLink, leavesSite, sameSite } from './links';
 
 const PAGE_PRELOAD = path.join(__dirname, '../preload/page-preload.js');
 
@@ -186,9 +186,9 @@ export function setupSession(ses: Session, getWindow: () => BaseWindow | null, o
       // Arriving from another site: don't say where from. (Link clicks also clear
       // document.referrer; see page-preload.ts.)
       if (headers['Referer'] && !sameSite(headers['Referer'], details.url)) delete headers['Referer'];
-      // Google's opaque result links can't be unwrapped, so follow them without
+      // Google's result and ad click links (/goto, /aclk) can't be unwrapped, so follow them without
       // Google's cookies: the click isn't tied to your account.
-      if (isGoogleGoto(details.url)) delete headers['Cookie'];
+      if (isGoogleClickLink(details.url)) delete headers['Cookie'];
     }
     if (isSignInHost(details.url)) {
       headers['User-Agent'] = signInUserAgent();
@@ -202,7 +202,7 @@ export function setupSession(ses: Session, getWindow: () => BaseWindow | null, o
 
   // ...and don't let a Google result link set cookies either.
   ses.webRequest.onHeadersReceived((details, callback) => {
-    if (details.resourceType !== 'mainFrame' || !isGoogleGoto(details.url) || !details.responseHeaders) return callback({});
+    if (details.resourceType !== 'mainFrame' || !isGoogleClickLink(details.url) || !details.responseHeaders) return callback({});
     const responseHeaders = Object.fromEntries(Object.entries(details.responseHeaders).filter(([k]) => k.toLowerCase() !== 'set-cookie'));
     callback({ responseHeaders });
   });

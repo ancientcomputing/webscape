@@ -192,6 +192,9 @@ function buildState(): AppState {
 // ---------------------------------------------------------------------------
 /** True while a text field in the sidebar (Location, a workspace name) is being edited. */
 let uiEditing = false;
+/** When each page last had a mouse or touch press in it (reported by page-preload.ts). */
+const lastPagePointer = new WeakMap<Electron.WebContents, number>();
+ipcMain.on('page:pointer', (e) => lastPagePointer.set(e.sender, Date.now()));
 
 let addressTarget: { kind: 'new-tab' | 'new-workspace'; label: string; partition: string | null } | null = null;
 
@@ -362,9 +365,11 @@ function createWindow(): void {
 
   tabs = new TabManager(win, contentBounds, pushState, () => sendCommand('focus-address'));
   tabs.legacy = settings.legacy;
-  // A page that finishes loading takes keyboard focus; if you were typing in
-  // the address box or a sidebar field, give it back.
-  tabs.onPageCommit = () => {
+  // Pages take keyboard focus on their own (as they load, or by focusing their
+  // own fields). If you were typing in the address box or a sidebar field and
+  // didn't click or tap the page, give focus back.
+  tabs.onPageFocus = (wc) => {
+    if (Date.now() - (lastPagePointer.get(wc) ?? 0) < 500) return; // you clicked into the page
     if (popoverMode === 'edit') setImmediate(() => popover?.webContents.focus());
     else if (uiEditing) setImmediate(() => ui?.webContents.focus());
   };

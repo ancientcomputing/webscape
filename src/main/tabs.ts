@@ -3,8 +3,11 @@ import crypto from 'node:crypto';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import type { TabState } from '../shared/types';
-import { isGoogleGoto, isSearchPage, isSignInFlow, sameSite, siteOf, unwrapRedirect } from './links';
+import { isGoogleClickLink, isSearchPage, isSignInFlow, sameSite, siteOf, unwrapRedirect } from './links';
 import { blockedCount, forgetBlockedCount, matchSignInIdentity, setupSession } from './privacy';
+
+/** How long a clicked page is held after a link click that leaves its workspace. */
+const BORDER_HOLD_MS = 2000;
 
 export const START_PAGE = pathToFileURL(path.join(__dirname, '../ui/newtab.html')).href;
 
@@ -33,6 +36,8 @@ export interface Workspace {
   readonly sites: Set<string>;
   /** Pages (leg views) that use it. */
   users: number;
+  /** Whether its first page has loaded (that page's site is always covered). */
+  started: boolean;
   /** Sites brought in with Add to Workspace, and the page origins they used here.
    *  When no tab in the workspace shows such a site any more, its data is removed. */
   readonly admitted: Map<string, { origins: Set<string> }>;
@@ -96,6 +101,8 @@ export class TabManager {
   private nextId = 1;
   /** Legacy mode: square page corners and the retro start page. */
   legacy = false;
+  /** Pages whose link click is leaving the workspace: how, and whether it has happened yet. */
+  private readonly held = new WeakMap<WebContents, { what: 'flip' | 'new-tab'; from: string; href: string; until: number; done: boolean }>();
   /** Live workspaces by partition. */
   private readonly workspaces = new Map<string, Workspace>();
   private nextWorkspaceId = 1;
@@ -108,16 +115,29 @@ export class TabManager {
     /** Give keyboard focus back to the address bar. */
     private readonly focusAddress: () => void,
   ) {
-    // Asked by page-preload.ts on a plain click of a link: may the page follow it
-    // in this memory? If not, the click is cancelled and the link opens here,
-    // either flipping the tab to a fresh memory or in a new tab.
+    // A plain click on a link, in two steps from page-preload.ts:
+    //  1. 'page:border' (sync), as the click starts, before the page's own
+    //     handlers run: does this click leave the workspace? If so, the page is
+    //     held: its first navigation (the link, or the page's own script, as on
+    //     Google's results and ads) becomes the flip or new tab, once, and any
+    //     other is blocked, even on the same site (ads go via google.com/aclk).
+    //  2. 'page:border-go', after the page's handlers, if the page didn't
+    //     cancel the click: follow the link that way (if nothing has yet).
     ipcMain.removeAllListeners('page:border');
     ipcMain.on('page:border', (e, from: unknown, href: unknown) => {
       const tab = this.byWebContents(e.sender);
       const what = tab && typeof from === 'string' && typeof href === 'string' ? this.borderFor(tab, from, href) : 'stay';
       e.returnValue = what;
-      if (what === 'flip') setImmediate(() => this.flip(tab!, href as string));
-      if (what === 'new-tab') setImmediate(() => this.openLink(href as string, from as string));
+      const prev = this.held.get(e.sender);
+      // The same link clicked again while its first click is still being handled
+      // (a double click, or a link nested in a link) is the same click.
+      if (prev && prev.href === href && Date.now() <= prev.until) return;
+      if (what === 'stay') this.held.delete(e.sender);
+      else this.held.set(e.sender, { what, from: from as string, href: href as string, until: Date.now() + BORDER_HOLD_MS, done: false });
+    });
+    ipcMain.removeAllListeners('page:border-go');
+    ipcMain.on('page:border-go', (e, href: unknown) => {
+      if (typeof href === 'string') this.sendAcross(e.sender, href);
     });
   }
 
@@ -133,7 +153,7 @@ export class TabManager {
   private useWorkspace(partition?: string): Workspace {
     let ws = partition ? this.workspaces.get(partition) : undefined;
     if (!ws) {
-      ws = { id: this.nextWorkspaceId++, partition: partition ?? `tab-${crypto.randomUUID()}`, name: null, sites: new Set(), admitted: new Map(), users: 0, lastUsed: ++this.useCount };
+      ws = { id: this.nextWorkspaceId++, partition: partition ?? `tab-${crypto.randomUUID()}`, name: null, sites: new Set(), admitted: new Map(), users: 0, started: false, lastUsed: ++this.useCount };
       this.workspaces.set(ws.partition, ws);
       setupSession(session.fromPartition(ws.partition), () => (this.win.isDestroyed() ? null : this.win), () => this.changed());
     }
@@ -164,11 +184,11 @@ export class TabManager {
    * Open a link in a new tab, joining the workspace that owns its site if there
    * is one (most recently used first), so a link to docs.google.com opens signed
    * in. Search results never join one: links from a search page, and Google's
-   * opaque /goto links, open with fresh memory.
+   * click-tracking links (/goto, /aclk ads), open with fresh memory.
    */
   openLink(url: string, from: string, opts: { background?: boolean } = {}): Tab {
     let owner: Workspace | undefined;
-    if (!isSearchPage(from) && !isGoogleGoto(url)) {
+    if (!isSearchPage(from) && !isGoogleClickLink(url)) {
       const site = siteOf(unwrapRedirect(url));
       for (const ws of this.workspaces.values()) {
         if (site && ws.sites.has(site) && (!owner || ws.lastUsed > owner.lastUsed)) owner = ws;
@@ -308,6 +328,7 @@ export class TabManager {
     const showing = () => tab.view === view;
     wc.setWebRTCIPHandlingPolicy('disable_non_proxied_udp');
     matchSignInIdentity(wc);
+    wc.on('focus', () => this.onPageFocus?.(wc));
 
     wc.on('page-title-updated', (_e, title) => {
       if (!showing()) return;
@@ -334,19 +355,35 @@ export class TabManager {
       }
       this.changed();
     };
+    // While a click is leaving the workspace, the page's first navigation (the
+    // link, or its own script: Google's results do this) becomes the flip or new
+    // tab, and any other is blocked.
+    // Any navigation, even on the same site: Google's ads go to google.com/aclk
+    // first and only then redirect to the advertiser.
+    wc.on('will-navigate', (e) => {
+      const hold = this.held.get(wc);
+      if (!hold || Date.now() > hold.until) return;
+      e.preventDefault();
+      this.sendAcross(wc, e.url);
+    });
     wc.on('did-start-navigation', (details) => {
       // The blocked-tracker count is per page, not per tab lifetime.
       if (details.isMainFrame && !details.isSameDocument) forgetBlockedCount(wc.id);
     });
     wc.on('did-navigate', (_e, url) => {
+      this.held.delete(wc); // a new page: nothing to hold back any more
       // A workspace takes on the site of its first page. (Typed addresses add theirs
       // through navigateTyped; sign-in pages and redirects add nothing.)
       const ws = this.workspaces.get(partition);
       const site = siteOf(url);
-      if (ws && site && ws.sites.size === 0) ws.sites.add(site);
+      // (Not "no sites yet": typing gmail.com adds gmail.com before the first page,
+      // which is on google.com, loads.)
+      if (ws && site && !ws.started) {
+        ws.started = true;
+        ws.sites.add(site);
+      }
       if (ws && site) ws.admitted.get(site)?.origins.add(new URL(url).origin);
       if (!showing()) return;
-      this.onPageCommit?.();
       this.pruneForward(tab);
       tab.hasLoginForm = false;
       onNavigate(url);
@@ -436,15 +473,25 @@ export class TabManager {
    * if it goes to the page's own site or to any site the workspace covers (its
    * first page's and typed ones). Search results always leave (except links
    * within the search site, like its Images tab), and so do Google's opaque
-   * /goto result links.
+   * /goto result and /aclk ad links.
    */
   leavesWorkspace(ws: Workspace, from: string, href: string): boolean {
-    if (isGoogleGoto(href)) return true;
+    if (isGoogleClickLink(href)) return true;
     const dest = unwrapRedirect(href);
     if (isSearchPage(from)) return !sameSite(from, dest);
     if (sameSite(from, dest)) return false;
     const site = siteOf(dest);
     return !(site && ws.sites.has(site));
+  }
+
+  /** Carry out a held click (once): flip the tab, or open the link in a new tab. */
+  private sendAcross(wc: WebContents, url: string): void {
+    const hold = this.held.get(wc);
+    const tab = this.byWebContents(wc) ?? this.tabs.find((t) => t.legs.some((l) => l.view.webContents === wc));
+    if (!hold || hold.done || Date.now() > hold.until || !tab) return;
+    hold.done = true;
+    if (hold.what === 'flip') this.flip(tab, url);
+    else this.openLink(url, hold.from);
   }
 
   flip(tab: Tab, url: string): void {
@@ -584,10 +631,12 @@ export class TabManager {
   }
 
   /**
-   * Called when a page commits a navigation. Chromium moves keyboard focus to a
-   * page as it commits, even away from a field you're typing in elsewhere.
+   * Called when a page takes keyboard focus. Pages take it without being asked:
+   * Chromium moves focus to a page as it commits a navigation, and pages focus
+   * their own fields (Google's sign-in does), even away from a field you're
+   * typing in elsewhere.
    */
-  onPageCommit: (() => void) | null = null;
+  onPageFocus: ((wc: WebContents) => void) | null = null;
 
   /** Called after a tab's page changes (full navigation or in-page). */
   onNavigated: ((tab: Tab) => void) | null = null;

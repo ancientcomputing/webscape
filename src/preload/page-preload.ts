@@ -9,6 +9,10 @@
 // Passwords are never filled automatically: only on an explicit click.
 import { ipcRenderer } from 'electron';
 
+// In every frame: tell the browser when you press the mouse or touch the page,
+// so it can tell your click into the page from the page taking focus itself.
+window.addEventListener('pointerdown', () => ipcRenderer.send('page:pointer'), true);
+
 if (window.top === window) {
   const isVisible = (el: HTMLElement): boolean => {
     const r = el.getBoundingClientRect();
@@ -122,15 +126,31 @@ if (window.top === window) {
   document.addEventListener('auxclick', noReferrer, true);
 
   // 5. Memory border on plain link clicks ------------------------------------
-  // Runs after the page's own handlers (bubble phase on window): if the page
-  // handled the click itself, it's left alone. Modified clicks and target=_blank
-  // links open new tabs, which the browser handles elsewhere.
+  // Asked as the click starts (capture phase, before the page's own handlers),
+  // so the browser knows before the page tries to navigate by script (Google's
+  // results do). Then, after the page's handlers, the link itself is followed
+  // the browser's way unless the page cancelled the click. Modified clicks and
+  // target=_blank links open new tabs, which the browser handles elsewhere.
+  let leaving: { event: MouseEvent; href: string } | null = null;
+  document.addEventListener(
+    'click',
+    (e) => {
+      leaving = null;
+      if (e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+      const a = e.target instanceof Element ? e.target.closest('a[href], area[href]') : null;
+      if (!(a instanceof HTMLAnchorElement || a instanceof HTMLAreaElement)) return;
+      if (a.hasAttribute('download') || (a.target && a.target !== '_self' && a.target !== '_top')) return;
+      if (!/^https?:/i.test(a.href)) return;
+      if (ipcRenderer.sendSync('page:border', location.href, a.href) !== 'stay') leaving = { event: e, href: a.href };
+    },
+    true,
+  );
   window.addEventListener('click', (e) => {
-    if (e.defaultPrevented || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
-    const a = e.target instanceof Element ? e.target.closest('a[href], area[href]') : null;
-    if (!(a instanceof HTMLAnchorElement || a instanceof HTMLAreaElement)) return;
-    if (a.hasAttribute('download') || (a.target && a.target !== '_self' && a.target !== '_top')) return;
-    if (!/^https?:/i.test(a.href)) return;
-    if (ipcRenderer.sendSync('page:border', location.href, a.href) !== 'stay') e.preventDefault();
+    if (!leaving || leaving.event !== e) return;
+    const { href } = leaving;
+    leaving = null;
+    if (e.defaultPrevented) return; // the page handled it (its own navigation is still caught)
+    e.preventDefault();
+    ipcRenderer.send('page:border-go', href);
   });
 }

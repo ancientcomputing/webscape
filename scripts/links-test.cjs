@@ -41,7 +41,7 @@ const wait = (pred, what, ms = 10000) =>
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 function rulesTests() {
-  const { cleanNavigation, unwrapRedirect, stripTracking, sameSite, isGoogleGoto, leavesSite } = require('../dist/main/links.js');
+  const { cleanNavigation, unwrapRedirect, stripTracking, sameSite, isGoogleClickLink, leavesSite } = require('../dist/main/links.js');
   const { cleanUrl } = require('../dist/main/bookmarks.js');
 
   // Wrappers
@@ -93,8 +93,12 @@ function rulesTests() {
   assert.ok(leavesSite('https://www.google.com/search?q=x', 'https://www.google.com/goto?url=token'));
   assert.ok(!leavesSite('https://www.google.com/search?q=x', 'https://www.google.com/search?q=y'));
 
-  assert.ok(isGoogleGoto('https://www.google.com/goto?url=abc'));
-  assert.ok(!isGoogleGoto('https://www.google.com/search?q=goto'));
+  assert.ok(isGoogleClickLink('https://www.google.com/goto?url=abc'));
+  assert.ok(!isGoogleClickLink('https://www.google.com/search?q=goto'));
+  assert.ok(isGoogleClickLink('https://www.google.com/aclk?sa=L&ai=x&gclid=y'), 'Google ad link');
+  assert.ok(isGoogleClickLink('https://www.googleadservices.com/pagead/aclk?sa=L'), 'Google ad service link');
+  assert.ok(!isGoogleClickLink('https://www.google.com/account'), 'other Google pages are not click links');
+  assert.ok(leavesSite('https://www.google.com/search?q=x', 'https://www.google.com/aclk?sa=L'), 'an ad link leaves the search site');
 
   // The bookmark cleaner uses the same list and behaves as before.
   assert.equal(cleanUrl('https://a.example/p?utm_source=x&utm_medium=y&id=3&fbclid=z'), 'https://a.example/p?id=3');

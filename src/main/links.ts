@@ -114,10 +114,18 @@ export function cleanNavigation(from: string, to: string): string {
   return sameSite(from, dest) ? dest : stripTracking(dest);
 }
 
-/** Google's opaque result links (google.com/goto?url=<token>), which can't be unwrapped. */
-export function isGoogleGoto(raw: string): boolean {
+/**
+ * Google's click trackers, whose destination is hidden and can't be unwrapped:
+ * result links (google.com/goto?url=<token>) and ad links (google.com/aclk,
+ * /pagead/aclk, googleadservices.com). They always lead off Google, so they
+ * count as leaving, and are followed without Google's cookies.
+ */
+export function isGoogleClickLink(raw: string): boolean {
   const u = parse(raw);
-  return !!u && isGoogle(u.hostname) && u.pathname === '/goto';
+  if (!u) return false;
+  const host = u.hostname.toLowerCase();
+  if (host === 'googleadservices.com' || host.endsWith('.googleadservices.com')) return true;
+  return isGoogle(host) && (u.pathname === '/goto' || u.pathname === '/aclk' || u.pathname.startsWith('/pagead/aclk'));
 }
 
 /**
@@ -126,7 +134,7 @@ export function isGoogleGoto(raw: string): boolean {
  * links, whose destination is hidden but is (almost always) another site.
  */
 export function leavesSite(from: string, href: string): boolean {
-  if (isGoogleGoto(href)) return true;
+  if (isGoogleClickLink(href)) return true;
   return !sameSite(from, unwrapRedirect(href));
 }
 

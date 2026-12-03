@@ -64,6 +64,9 @@ right.
 - [ ] **Search results always leave.** Search on Google or DuckDuckGo and
   click a result. Fresh memory, even for a site one of your workspaces has.
   Links within the search site (Images, page 2) stay.
+- [ ] **Search ads.** In a Google search inside the Gmail workspace, click a
+  sponsored result or store. One new tab (fresh memory) opens at the
+  advertiser; the search tab stays on the results.
 - [ ] **New-tab links join the right workspace.** With Gmail open, ⌘-click a
   docs.google.com link on some other site (or open one from a page that opens
   links in new tabs). It opens in the Google workspace, signed in.

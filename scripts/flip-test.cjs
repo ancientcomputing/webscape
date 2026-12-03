@@ -49,8 +49,15 @@ app.whenReady().then(async () => {
           <a id="cross" href="http://127.0.0.1:${P}/b">cross</a>
           <a id="same" href="http://localhost:${P}/a2">same</a>
           <a id="oauth" href="http://127.0.0.1:${P}/auth?client_id=x&redirect_uri=${encodeURIComponent(`http://localhost:${P}/a`)}">oauth</a>
-          <a id="handled" href="http://127.0.0.1:${P}/handled" onclick="event.preventDefault()">handled</a>`,
+          <a id="handled" href="http://127.0.0.1:${P}/handled" onclick="event.preventDefault()">handled</a>
+          <a id="scripted" href="http://127.0.0.1:${P}/s1" onclick="location.href = 'http://127.0.0.1:${P}/s2'">scripted</a>
+          <a id="ad" href="http://127.0.0.1:${P}/ad-dest" onclick="location.href = 'http://localhost:${P}/aclk'">ad</a>
+          <a id="scripted-later" href="http://127.0.0.1:${P}/s3" onclick="setTimeout(() => { location.href = 'http://127.0.0.1:${P}/s4' }, 50)">scripted later</a>`,
           { 'set-cookie': 'a=1; Path=/' });
+      }
+      if (url.pathname === '/aclk') {
+        res.writeHead(302, { location: `http://127.0.0.1:${P}/ad-dest` });
+        return res.end();
       }
       return page('<p>page</p>', url.pathname === '/b' ? { 'set-cookie': 'b=1; Path=/' } : {});
     });
@@ -124,6 +131,52 @@ app.whenReady().then(async () => {
     assert.equal(tab.index, 0);
     console.log('page-handled click: ok');
 
+    // Like Google's results: the page's own click handler also navigates by
+    // script. Only the flip may happen; the page left behind must not follow.
+    for (const [id, link, script] of [['scripted', '/s1', '/s2'], ['scripted-later', '/s3', '/s4']]) {
+      await tab.view.webContents.loadURL(A);
+      const left = tab.view;
+      await click(id);
+      await until(() => tab.index === 1, `${id} flip`);
+      await sleep(800);
+      // Whichever came first (the page's script, or the link) loads in the flip; the other never does.
+      const flipped = tab.view.webContents.getURL();
+      assert.ok(flipped.endsWith(link) || flipped.endsWith(script), `${id}: the flip loads the page`);
+      assert.ok(left.webContents.getURL().endsWith('/a'), `${id}: the page left behind didn't navigate`);
+      assert.equal(hits.filter((h) => h === link || h === script).length, 1, `${id}: only one of them was loaded`);
+      tabs.goBack(tab);
+    }
+    console.log("page's own scripted navigation after a flip is blocked: ok");
+
+    // Like Google's ads: the page's script goes to a same-site click tracker
+    // (google.com/aclk) that redirects to the advertiser. One trip, in the flip.
+    await tab.view.webContents.loadURL(A);
+    hits.length = 0;
+    const adLeft = tab.view;
+    await click('ad');
+    await until(() => tab.index === 1, 'ad flip');
+    await until(() => tab.view.webContents.getURL().endsWith('/ad-dest'), 'ad landed in the flip');
+    await sleep(800);
+    assert.ok(adLeft.webContents.getURL().endsWith('/a'), 'the search page stayed put');
+    assert.equal(hits.filter((h) => h === '/ad-dest').length, 1, 'the advertiser was loaded once');
+    tabs.goBack(tab);
+    console.log('same-site click tracker (ads) gives one trip: ok');
+
+    // The same link clicked twice in quick succession (a double click, or a link
+    // nested in a link firing twice) is one trip.
+    await tab.view.webContents.loadURL(A);
+    hits.length = 0;
+    await tab.view.webContents.executeJavaScript(
+      `setTimeout(() => { const a = document.getElementById('cross'); a.click(); a.click(); })`,
+      true,
+    );
+    await until(() => tab.index === 1, 'double-click flip');
+    await sleep(800);
+    assert.equal(tab.legs.length, 2, 'one flip, not two');
+    assert.equal(hits.filter((h) => h === '/b').length, 1, 'the link was loaded once');
+    tabs.goBack(tab);
+    console.log('double click is one trip: ok');
+
     // A memory shared with a pop-up: the link opens in a new tab, and the tab stays.
     await tab.view.webContents.loadURL(A);
     const popup = tabs.create(`http://localhost:${P}/popup`, { partition: tab.partition, linkedTo: tab.id, background: true });
@@ -135,8 +188,23 @@ app.whenReady().then(async () => {
     const opened = tabs.tabs.find((t) => t !== tab && t !== popup);
     assert.notEqual(opened.partition, first, 'new tab has its own memory');
     tabs.close(opened.id);
-    tabs.close(popup.id);
     console.log('shared memory opens a new tab: ok');
+
+    // The reported bug: in a bigger workspace, a Google-style result (the page
+    // also navigates by script) gave two tabs. Now: one new tab, original stays.
+    await tab.view.webContents.loadURL(A);
+    tabs.select(tab.id);
+    hits.length = 0;
+    const count = tabs.tabs.length;
+    await click('scripted');
+    await until(() => tabs.tabs.length === count + 1, 'one new tab');
+    await sleep(800);
+    assert.equal(tabs.tabs.length, count + 1, 'exactly one new tab');
+    assert.ok(tab.view.webContents.getURL().endsWith('/a'), 'the clicked tab stayed on its page');
+    assert.equal(hits.filter((h) => h === '/s1' || h === '/s2').length, 1, 'the result loaded once');
+    tabs.close(tabs.tabs.find((t) => t !== tab && t !== popup).id);
+    tabs.close(popup.id);
+    console.log('scripted result in a bigger workspace gives one tab: ok');
 
     // Closing the tab closes every memory it held.
     await tab.view.webContents.loadURL(A);

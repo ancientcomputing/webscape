@@ -42,6 +42,10 @@ app.whenReady().then(async () => {
   try {
     let P = 0;
     const server = http.createServer((req, res) => {
+      if (req.url === '/bounce') {
+        res.writeHead(302, { location: `http://127.0.0.1:${P}/landed` });
+        return res.end();
+      }
       res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'set-cookie': 'seen=1; Path=/' });
       res.end(`<!doctype html><title>${req.url}</title><a id="cross" href="http://127.0.0.1:${P}/other">other</a>
         <a id="blank" target="_blank" href="http://localhost:${P}/joined">joined</a>
@@ -89,6 +93,14 @@ app.whenReady().then(async () => {
     await loaded(a, '/typed');
     assert.deepEqual([...a.workspace.sites].sort(), ['127.0.0.1', 'localhost'], 'typed site added');
     assert.equal(a.legs.length, 1, 'typing stays in place');
+    // Typing an address that lands on another site (gmail.com -> mail.google.com):
+    // the workspace covers both, the typed site and the first page's.
+    const g = tabs.create(); // the start page: no site yet
+    await until(() => !g.view.webContents.isLoading(), 'start page');
+    tabs.navigateTyped(g, `${L}/bounce`);
+    await loaded(g, '/landed');
+    assert.deepEqual([...g.workspace.sites].sort(), ['127.0.0.1', 'localhost'], 'typed site and first page both covered');
+    tabs.close(g.id);
     console.log('sites tracked: ok');
 
     // A flip starts a new workspace; Back returns to the old one.
@@ -179,6 +191,7 @@ app.whenReady().then(async () => {
     assert.equal(border('https://duckduckgo.com/?q=x', `${L}/covered`), 'flip', 'search results leave even to covered sites');
     assert.equal(border('https://www.google.com/search?q=x', 'https://www.google.com/search?q=x&tbm=isch'), 'stay', 'links within the search site stay');
     assert.equal(border(`${L}/t2`, 'https://www.google.com/goto?url=tok'), 'flip', '/goto always leaves');
+    assert.equal(border('https://www.google.com/search?q=x', 'https://www.google.com/aclk?sa=L&ai=x'), 'flip', 'Google ad links always leave');
     assert.equal(border(`${L}/t2`, 'https://accounts.google.com/signin'), 'stay', 'sign-in links stay');
     assert.equal(border('https://idp.invalid/login', 'https://idp.invalid/forgot'), 'stay', "links within the page's own site stay");
     console.log('border rules: ok');

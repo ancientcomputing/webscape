@@ -110,15 +110,28 @@ Actions PRs; merge them when CI is green.
   `did-redirect-navigation`): it aborts the navigation or crashes Electron
   (SIGTRAP). Change it only in `did-start-navigation`; a sign-in page reached
   by redirect is reloaded once after `did-navigate`.
+- **A workspace's first page** is tracked with `started`, not "no sites yet":
+  typing gmail.com adds gmail.com before the first page (on google.com) loads.
 - **Workspace memory:** each workspace is one in-memory partition (`tab-<uuid>`,
   no `persist:`), owned by `TabManager` in `tabs.ts`. Pop-ups share their
   opener's (needed for OAuth). A partition is cleared when its last page
   closes. A workspace's sites are its first page's plus typed addresses, never
   pages it passes through (sign-in pages, redirects), or it would "own" them.
   A tab that flips keeps its old view hidden for Back (`legs`).
-- **Pages steal focus when they commit a navigation** (Electron moves keyboard
-  focus to the page), even from a field being typed in. `onPageCommit` in main
-  hands it back; sidebar fields wait ~150 ms before treating a blur as leaving.
+- **Pages steal keyboard focus** from a field being typed in: Electron moves
+  focus to a page as it commits a navigation, and pages focus their own fields
+  (Google's sign-in). `onPageFocus` in main hands it back unless the page had a
+  pointer press in the last 500 ms ('page:pointer' from the preload, all
+  frames); sidebar fields wait ~150 ms before treating a blur as leaving.
+- **Pages navigate by script from their own click handlers** (Google's
+  results, when signed in), before a bubble-phase listener runs. So the border
+  is decided in the capture phase ('page:border', sync); the clicked page is
+  then held for 2 s, and its first navigation of any kind (link or script;
+  Google ads go via same-site google.com/aclk) becomes the flip or new tab,
+  once; others are blocked. The same href clicked again during the hold
+  counts as the same click. Google's click trackers (`/goto`, `/aclk`,
+  googleadservices.com: `isGoogleClickLink`) always leave and go cookieless
+  (`held`/`sendAcross` in `tabs.ts`). This fixed one click giving two tabs.
 - **Test clicks must not await the navigation:** `executeJavaScript('el.click()')`
   can reject with "Render frame was disposed" on fast CI. Wrap in `setTimeout`.
 - **Single instance:** the dev copy and the packaged app share the same
