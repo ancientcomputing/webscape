@@ -8,6 +8,8 @@ import { blockedCount, forgetBlockedCount, matchSignInIdentity, setupSession } f
 
 /** How long a clicked page is held after a link click that leaves its workspace. */
 const BORDER_HOLD_MS = 2000;
+/** Two leaving clicks closer together than this are one click (a double-click). */
+const DOUBLE_CLICK_MS = 600;
 
 export const START_PAGE = pathToFileURL(path.join(__dirname, '../ui/newtab.html')).href;
 
@@ -102,7 +104,7 @@ export class TabManager {
   /** Legacy mode: square page corners and the retro start page. */
   legacy = false;
   /** Pages whose link click is leaving the workspace: how, and whether it has happened yet. */
-  private readonly held = new WeakMap<WebContents, { what: 'flip' | 'new-tab'; from: string; href: string; until: number; done: boolean }>();
+  private readonly held = new WeakMap<WebContents, { what: 'flip' | 'new-tab'; from: string; href: string; started: number; until: number; done: boolean }>();
   /** Live workspaces by partition. */
   private readonly workspaces = new Map<string, Workspace>();
   private nextWorkspaceId = 1;
@@ -129,11 +131,15 @@ export class TabManager {
       const what = tab && typeof from === 'string' && typeof href === 'string' ? this.borderFor(tab, from, href) : 'stay';
       e.returnValue = what;
       const prev = this.held.get(e.sender);
-      // The same link clicked again while its first click is still being handled
-      // (a double click, or a link nested in a link) is the same click.
-      if (prev && prev.href === href && Date.now() <= prev.until) return;
-      if (what === 'stay') this.held.delete(e.sender);
-      else this.held.set(e.sender, { what, from: from as string, href: href as string, until: Date.now() + BORDER_HOLD_MS, done: false });
+      // A second click while the first is still being handled is the same click
+      // if it's the same link (a link nested in a link fires twice) or comes as
+      // fast as a double-click (Google rewrites result links between the two).
+      if (what === 'stay') {
+        this.held.delete(e.sender); // a click that stays ends any hold
+        return;
+      }
+      if (prev && Date.now() <= prev.until && (prev.href === href || Date.now() - prev.started < DOUBLE_CLICK_MS)) return;
+      this.held.set(e.sender, { what, from: from as string, href: href as string, started: Date.now(), until: Date.now() + BORDER_HOLD_MS, done: false });
     });
     ipcMain.removeAllListeners('page:border-go');
     ipcMain.on('page:border-go', (e, href: unknown) => {
@@ -361,6 +367,12 @@ export class TabManager {
     // Any navigation, even on the same site: Google's ads go to google.com/aclk
     // first and only then redirect to the advertiser.
     wc.on('will-navigate', (e) => {
+      // A page left behind by a flip is kept only so Back can return to it: while
+      // hidden, it may not navigate by itself (a slow timer, a late script).
+      if (!showing()) {
+        e.preventDefault();
+        return;
+      }
       const hold = this.held.get(wc);
       if (!hold || Date.now() > hold.until) return;
       e.preventDefault();
@@ -422,6 +434,13 @@ export class TabManager {
             return child.view.webContents;
           },
         };
+      }
+      // A page whose link click is leaving (held) and that also calls
+      // window.open (some Google results do): it's the same click, once.
+      const hold = this.held.get(wc);
+      if (hold && Date.now() <= hold.until) {
+        this.sendAcross(wc, url);
+        return { action: 'deny' };
       }
       // Links opened in a new tab: into the workspace that owns the site, else fresh memory.
       this.openLink(url, wc.getURL(), { background: disposition === 'background-tab' });

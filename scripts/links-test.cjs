@@ -22,6 +22,11 @@ const assert = require('node:assert/strict');
 // Clicks run after the script returns (setTimeout): a click that navigates can
 // otherwise dispose the page before executeJavaScript resolves.
 
+// Trust the local "google" HTTPS server in every memory (a link click to it flips the tab to a fresh one).
+app.on('certificate-error', (event, _wc, _url, _err, _cert, callback) => {
+  event.preventDefault();
+  callback(true);
+});
 // www.google.com resolves to this machine; its port is given in the URLs.
 app.commandLine.appendSwitch('host-resolver-rules', 'MAP www.google.com 127.0.0.1');
 app.setPath('userData', fs.mkdtempSync(path.join(os.tmpdir(), 'webscape-links-test-')));
@@ -182,6 +187,9 @@ app.whenReady().then(async () => {
 
     const start = async () => {
       hits.length = 0;
+      // A link to another site flips the tab to a new page (fresh memory); go
+      // back to the original page first (a page left behind can't navigate).
+      while (tab.index > 0) tabs.goBack(tab);
       await wc.loadURL(`http://localhost:${P}/start`);
     };
     const click = (id) => wc.executeJavaScript(`setTimeout(() => document.getElementById('${id}').click())`, true);
@@ -255,6 +263,18 @@ app.whenReady().then(async () => {
     assert.equal(hit.headers.cookie, undefined, '/goto sent without Google cookies');
     const cookies = await ses.cookies.get({ url: `https://www.google.com:${G}/` });
     assert.deepEqual(cookies.map((c) => c.name), ['SID'], '/goto could not set cookies');
+    console.log('google.com/goto click: ok');
+
+    // /goto loaded in a memory that has Google cookies (not through a click, which
+    // would flip to fresh memory): it still goes without them, and can't set any.
+    await start();
+    hits.length = 0;
+    await wc.loadURL(`https://www.google.com:${G}/goto?url=direct-token`).catch(() => {});
+    await wait((h) => h.path.startsWith('/after-goto'), '/after-goto (direct)');
+    hit = hits.find((h) => h.host === 'google');
+    assert.equal(hit.headers.cookie, undefined, '/goto sent without Google cookies (direct)');
+    const after = await ses.cookies.get({ url: `https://www.google.com:${G}/` });
+    assert.deepEqual(after.map((c) => c.name), ['SID'], '/goto could not set cookies (direct)');
     console.log('google.com/goto without cookies: ok');
 
     // Form post: untouched

@@ -51,6 +51,7 @@ app.whenReady().then(async () => {
           <a id="oauth" href="http://127.0.0.1:${P}/auth?client_id=x&redirect_uri=${encodeURIComponent(`http://localhost:${P}/a`)}">oauth</a>
           <a id="handled" href="http://127.0.0.1:${P}/handled" onclick="event.preventDefault()">handled</a>
           <a id="scripted" href="http://127.0.0.1:${P}/s1" onclick="location.href = 'http://127.0.0.1:${P}/s2'">scripted</a>
+          <a id="winopen" href="http://127.0.0.1:${P}/w1" onclick="window.open('http://127.0.0.1:${P}/w2')">window.open</a>
           <a id="ad" href="http://127.0.0.1:${P}/ad-dest" onclick="location.href = 'http://localhost:${P}/aclk'">ad</a>
           <a id="scripted-later" href="http://127.0.0.1:${P}/s3" onclick="setTimeout(() => { location.href = 'http://127.0.0.1:${P}/s4' }, 50)">scripted later</a>`,
           { 'set-cookie': 'a=1; Path=/' });
@@ -176,6 +177,37 @@ app.whenReady().then(async () => {
     assert.equal(hits.filter((h) => h === '/b').length, 1, 'the link was loaded once');
     tabs.goBack(tab);
     console.log('double click is one trip: ok');
+
+    // A double-click where the link changed in between (Google rewrites result
+    // links): still one trip. In a bigger workspace, so it would be two tabs.
+    await tab.view.webContents.loadURL(A);
+    const sharer = tabs.create(`http://localhost:${P}/sharer`, { partition: tab.partition, linkedTo: tab.id, background: true });
+    tabs.select(tab.id);
+    hits.length = 0;
+    const n = tabs.tabs.length;
+    await tab.view.webContents.executeJavaScript(
+      `setTimeout(() => { const a = document.getElementById('cross'); a.click(); a.href = a.href.replace('/b', '/b-rewritten'); a.click(); })`,
+      true,
+    );
+    await until(() => tabs.tabs.length > n, 'a new tab');
+    await sleep(800);
+    assert.equal(tabs.tabs.length, n + 1, 'one new tab, not two');
+    tabs.close(tabs.tabs.find((t) => t !== tab && t !== sharer).id);
+    tabs.close(sharer.id);
+    console.log('double click with a rewritten link is one trip: ok');
+
+    // Some Google results also call window.open from their click handler.
+    // The click and the window.open are the same trip: one flip, no extra tab.
+    await tab.view.webContents.loadURL(A);
+    hits.length = 0;
+    const before = tabs.tabs.length;
+    await click('winopen');
+    await until(() => tab.index === 1, 'window.open flip');
+    await sleep(800);
+    assert.equal(tabs.tabs.length, before, 'no extra tab from window.open');
+    assert.equal(hits.filter((h) => h === '/w1' || h === '/w2').length, 1, 'one trip');
+    tabs.goBack(tab);
+    console.log('window.open during a click is the same trip: ok');
 
     // A memory shared with a pop-up: the link opens in a new tab, and the tab stays.
     await tab.view.webContents.loadURL(A);

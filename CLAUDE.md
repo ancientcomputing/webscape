@@ -128,8 +128,10 @@ Actions PRs; merge them when CI is green.
   is decided in the capture phase ('page:border', sync); the clicked page is
   then held for 2 s, and its first navigation of any kind (link or script;
   Google ads go via same-site google.com/aclk) becomes the flip or new tab,
-  once; others are blocked. The same href clicked again during the hold
-  counts as the same click. Google's click trackers (`/goto`, `/aclk`,
+  once; others are blocked. During the hold, the same href clicked again, any
+  leaving click within 600 ms (Google rewrites result links), and a
+  `window.open` from that page (Google ads) all count as the same click. A
+  page left behind by a flip may not navigate by itself while hidden. Google's click trackers (`/goto`, `/aclk`,
   googleadservices.com: `isGoogleClickLink`) always leave and go cookieless
   (`held`/`sendAcross` in `tabs.ts`). This fixed one click giving two tabs.
 - **Test clicks must not await the navigation:** `executeJavaScript('el.click()')`
