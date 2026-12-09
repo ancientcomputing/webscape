@@ -75,7 +75,7 @@
   },
   "dependencies": {
     "@ghostery/adblocker-electron": "^2.20.3",
-    "tldts": "^7.6.4"
+    "tldts": "^7.6.6"
   },
   "devDependencies": {
     "@types/node": "^26.6.6",
