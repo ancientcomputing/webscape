@@ -29,6 +29,11 @@ app.on('certificate-error', (event, _wc, _url, _err, _cert, callback) => {
 });
 // www.google.com resolves to this machine; its port is given in the URLs.
 app.commandLine.appendSwitch('host-resolver-rules', 'MAP www.google.com 127.0.0.1');
+// An uncaught error would otherwise show a dialog and hang the test.
+process.on('uncaughtException', (err) => {
+  console.error('LINKS TEST FAILED (uncaught):', err);
+  app.exit(1);
+});
 app.setPath('userData', fs.mkdtempSync(path.join(os.tmpdir(), 'webscape-links-test-')));
 
 const hits = []; // { path, headers } as each server saw them

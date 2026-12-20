@@ -52,17 +52,21 @@ right.
 
 ## 4. Links leave, and Back brings you home
 
-- [ ] **Gmail alone in its workspace.** Click a link in an email to another
-  site. The tab switches to that site, not signed in to anything. Back returns
-  to Gmail, still signed in, without reloading. Forward goes to the site again.
-- [ ] **Gmail with Docs open (a bigger workspace).** Click the same kind of
-  link. It opens in a new tab with fresh memory; the Gmail tab stays.
-- [ ] **Going back then somewhere new.** After a switch, press Back, then
-  click a different link in Gmail. The tab switches to the new site; Back
-  returns to Gmail, and Forward goes to the new site, not the first one (whose
-  memory was wiped).
-- [ ] **Search results always leave.** Search on Google or DuckDuckGo and
-  click a result. Fresh memory, even for a site one of your workspaces has.
+- [ ] **Gmail email links.** Gmail opens every link in an email in a new tab.
+  It opens with fresh memory, not signed in to anything, and the Gmail tab
+  stays signed in. (No Back to Gmail: it's a new tab.)
+- [ ] **A workspace of one switches in place.** ⌘N → a Google search (or any
+  page whose links open in the same tab, such as a news article). Click a
+  result. The same tab switches to the site with fresh memory. Back returns
+  to the results without reloading; Forward goes to the site again.
+- [ ] **A bigger workspace opens a new tab.** Do the same from a Google search
+  inside the Gmail workspace (⌘T from Gmail). The result opens in a new tab;
+  the search tab stays.
+- [ ] **Going back then somewhere new.** In the workspace of one: click result
+  A, press Back, then click result B. The tab switches to B; Back returns to
+  the results, and Forward goes to B, not A (A's memory was wiped).
+- [ ] **Search results always leave.** Click a result to a site one of your
+  workspaces already has. It still gets fresh memory.
   Links within the search site (Images, page 2) stay.
 - [ ] **Search ads.** In a Google search inside the Gmail workspace, click a
   sponsored result or store. One new tab (fresh memory) opens at the

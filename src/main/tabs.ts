@@ -11,6 +11,12 @@ const BORDER_HOLD_MS = 2000;
 /** Two leaving clicks closer together than this are one click (a double-click). */
 const DOUBLE_CLICK_MS = 600;
 
+/** A view's page, or null once it's gone (a page that closed itself leaves its view without one). */
+function pageOf(view: WebContentsView): WebContents | null {
+  const wc = view.webContents as WebContents | undefined;
+  return wc && !wc.isDestroyed() ? wc : null;
+}
+
 export const START_PAGE = pathToFileURL(path.join(__dirname, '../ui/newtab.html')).href;
 
 /** The start page, styled for the current UI mode (the hash tells the page which look to use). */
@@ -335,6 +341,13 @@ export class TabManager {
     wc.setWebRTCIPHandlingPolicy('disable_non_proxied_udp');
     matchSignInIdentity(wc);
     wc.on('focus', () => this.onPageFocus?.(wc));
+    // A page that closes itself (a sign-in pop-up when it's done, window.close()):
+    // remove its tab, as if you had closed it.
+    wc.once('destroyed', () => {
+      // (Not when the whole window is going away: everything is destroyed then.)
+      if (this.win.isDestroyed()) return;
+      if (tab.view === view && this.tabs.includes(tab)) this.close(tab.id);
+    });
 
     wc.on('page-title-updated', (_e, title) => {
       if (!showing()) return;
@@ -532,7 +545,8 @@ export class TabManager {
   /** Forward to a later leg is possible only while its leg's history is as it was when the tab flipped. */
   private legForwardValid(tab: Tab): boolean {
     const leg = tab.legs[tab.index];
-    return tab.index < tab.legs.length - 1 && leg.lengthAtFlip === leg.view.webContents.navigationHistory.length();
+    const wc = pageOf(leg.view);
+    return !!wc && tab.index < tab.legs.length - 1 && leg.lengthAtFlip === wc.navigationHistory.length();
   }
 
   /** After a new page in the showing leg, the legs after it can't be reached any more: wipe them. */
@@ -545,9 +559,11 @@ export class TabManager {
   }
 
   private closeLeg(leg: Leg): void {
-    const wcId = leg.view.webContents.id;
-    if (!leg.view.webContents.isDestroyed()) leg.view.webContents.close();
-    forgetBlockedCount(wcId);
+    const wc = pageOf(leg.view);
+    if (wc) {
+      forgetBlockedCount(wc.id);
+      wc.close();
+    }
     this.release(leg.workspace);
   }
 
@@ -559,7 +575,8 @@ export class TabManager {
     tab.workspace = leg.workspace;
     tab.partition = leg.workspace.partition;
     leg.workspace.lastUsed = ++this.useCount;
-    const wc = leg.view.webContents;
+    const wc = pageOf(leg.view);
+    if (!wc) return;
     const url = wc.getURL();
     if (url) tab.url = url.startsWith(ERROR_PAGE) ? (new URL(url).searchParams.get('u') ?? url) : url;
     tab.title = wc.getTitle() || tab.url;
@@ -576,24 +593,24 @@ export class TabManager {
   }
 
   canGoBack(tab: Tab): boolean {
-    const wc = tab.view.webContents;
-    return !wc.isDestroyed() && (wc.navigationHistory.canGoBack() || tab.index > 0);
+    const wc = pageOf(tab.view);
+    return !!wc && (wc.navigationHistory.canGoBack() || tab.index > 0);
   }
 
   canGoForward(tab: Tab): boolean {
-    const wc = tab.view.webContents;
-    return !wc.isDestroyed() && (wc.navigationHistory.canGoForward() || this.legForwardValid(tab));
+    const wc = pageOf(tab.view);
+    return !!wc && (wc.navigationHistory.canGoForward() || this.legForwardValid(tab));
   }
 
   goBack(tab: Tab): void {
-    const nav = tab.view.webContents.navigationHistory;
-    if (nav.canGoBack()) nav.goBack();
+    const nav = pageOf(tab.view)?.navigationHistory;
+    if (nav?.canGoBack()) nav.goBack();
     else if (tab.index > 0) this.showLeg(tab, tab.index - 1);
   }
 
   goForward(tab: Tab): void {
-    const nav = tab.view.webContents.navigationHistory;
-    if (nav.canGoForward()) nav.goForward();
+    const nav = pageOf(tab.view)?.navigationHistory;
+    if (nav?.canGoForward()) nav.goForward();
     else if (this.legForwardValid(tab)) this.showLeg(tab, tab.index + 1);
   }
 
@@ -678,8 +695,8 @@ export class TabManager {
     this.legacy = on;
     for (const t of this.tabs) {
       for (const leg of t.legs) leg.view.setBorderRadius(on ? 0 : 10);
-      const wc = t.view.webContents;
-      if (!wc.isDestroyed() && isStartPage(wc.getURL())) wc.loadURL(startPageUrl(on)).catch(() => {});
+      const wc = pageOf(t.view);
+      if (wc && isStartPage(wc.getURL())) wc.loadURL(startPageUrl(on)).catch(() => {});
     }
   }
 
@@ -689,7 +706,7 @@ export class TabManager {
 
   state(): TabState[] {
     return this.tabs.map((t) => {
-      const wc = t.view.webContents;
+      const wc = pageOf(t.view);
       let host = '';
       try {
         host = isStartPage(t.url) ? '' : new URL(t.url).host;
@@ -705,7 +722,7 @@ export class TabManager {
         secure: t.url.startsWith('https:'),
         canGoBack: this.canGoBack(t),
         canGoForward: this.canGoForward(t),
-        blocked: wc.isDestroyed() ? 0 : blockedCount(wc.id),
+        blocked: wc ? blockedCount(wc.id) : 0,
         linkedTo: t.linkedTo,
         workspaceId: t.workspace.id,
         workspaceName: t.workspace.name,

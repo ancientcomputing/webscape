@@ -18,6 +18,11 @@ const assert = require('node:assert/strict');
 // Clicks run after the script returns (setTimeout): a click that navigates can
 // otherwise dispose the page before executeJavaScript resolves.
 
+// An uncaught error would otherwise show a dialog and hang the test.
+process.on('uncaughtException', (err) => {
+  console.error('FLIP TEST FAILED (uncaught):', err);
+  app.exit(1);
+});
 app.setPath('userData', fs.mkdtempSync(path.join(os.tmpdir(), 'webscape-flip-test-')));
 
 const hits = [];

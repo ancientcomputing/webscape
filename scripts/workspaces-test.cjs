@@ -15,6 +15,7 @@
 //   - the border going out: links stay within the page's site and the
 //     workspace's sites; search results and /goto links always leave
 //   - Add to Workspace, and removing the added site's data when its tab closes
+//   - a pop-up that closes itself takes its tab with it
 const { app, BaseWindow, session } = require('electron');
 const fs = require('node:fs');
 const http = require('node:http');
@@ -24,6 +25,11 @@ const assert = require('node:assert/strict');
 // Clicks run after the script returns (setTimeout): a click that navigates can
 // otherwise dispose the page before executeJavaScript resolves.
 
+// An uncaught error would otherwise show a dialog and hang the test.
+process.on('uncaughtException', (err) => {
+  console.error('WORKSPACES TEST FAILED (uncaught):', err);
+  app.exit(1);
+});
 app.setPath('userData', fs.mkdtempSync(path.join(os.tmpdir(), 'webscape-workspaces-test-')));
 
 const until = (pred, what, ms = 10000) =>
@@ -42,6 +48,10 @@ app.whenReady().then(async () => {
   try {
     let P = 0;
     const server = http.createServer((req, res) => {
+      if (req.url === '/self-closing') {
+        res.writeHead(200, { 'content-type': 'text/html' });
+        return res.end('<!doctype html><title>pop-up</title><script>setTimeout(() => window.close(), 200)</script>');
+      }
       if (req.url === '/bounce') {
         res.writeHead(302, { location: `http://127.0.0.1:${P}/landed` });
         return res.end();
@@ -223,6 +233,21 @@ app.whenReady().then(async () => {
     assert.equal(await peek.view.webContents.executeJavaScript('localStorage.getItem("k")'), null, "the added site's storage is gone");
     assert.equal(await hostTab.view.webContents.executeJavaScript('localStorage.getItem("k")'), '/host', "the workspace's own storage stays");
     console.log('add to workspace, then removal on close: ok');
+
+    // A sign-in pop-up that closes itself when it's done (Claude's does): its
+    // tab goes away, and nothing breaks.
+    const opener = tabs.create(`${L}/opener`);
+    await loaded(opener, '/opener');
+    const count = tabs.tabs.length;
+    await opener.view.webContents.executeJavaScript(`setTimeout(() => window.open('${L}/self-closing', 'signin', 'width=400,height=400'))`, true);
+    await until(() => tabs.tabs.length === count + 1, 'the pop-up tab');
+    const pop = tabs.tabs.find((x) => x.linkedTo === opener.id);
+    assert.equal(pop.workspace, opener.workspace, 'pop-up joined its opener');
+    await until(() => tabs.tabs.length === count, 'the pop-up closed itself');
+    assert.ok(!tabs.tabs.includes(pop), "its tab is gone");
+    tabs.state(); // must not throw
+    assert.ok(tabs.canGoBack(opener) !== undefined);
+    console.log('self-closing pop-up: ok');
 
     console.log('WORKSPACES TEST PASSED');
     app.exit(0);

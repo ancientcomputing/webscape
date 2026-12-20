@@ -418,6 +418,10 @@ if (SMOKE_TEST) {
   process.on('uncaughtException', smokeFail);
   process.on('unhandledRejection', smokeFail);
   setTimeout(() => smokeFail('timed out after 60 s'), 60_000).unref();
+} else {
+  // A bug in the main process must not leave you stuck behind Electron's modal
+  // error dialog (it can repeat with every update): log it and carry on.
+  process.on('uncaughtException', (err) => console.error('[webscape] uncaught error:', err));
 }
 
 /** Resolves once a view has a page and has stopped loading. Polls, so it can't miss an event. */
